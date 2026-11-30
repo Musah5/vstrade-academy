@@ -10,7 +10,11 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-export const ADMIN_EMAIL = 'musahy546@gmail.com';
+export const ADMIN_EMAIL = 'musahsafarawu6@gmail.com';
+
+export function isAdminEmail(email?: string | null): boolean {
+  return (email || '').trim().toLowerCase() === ADMIN_EMAIL.trim().toLowerCase();
+}
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);

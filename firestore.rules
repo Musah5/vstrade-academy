@@ -29,7 +29,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && request.auth.token.email == 'musahy546@gmail.com';
+      return isSignedIn() && request.auth.token.email.lower() == 'musahsafarawu6@gmail.com';
     }
 
     function staffDoc() {

@@ -1,8 +1,10 @@
 import type { SiteConfig } from './types';
 
-export const DEFAULT_HERO_IMAGE = '/src/assets/images/vrstrade_hero_desk_1794928728889.jpg';
-export const DEFAULT_MENTOR_IMAGE = '/src/assets/images/vrstrade_mentor_portrait_1794928729791.jpg';
-export const BRAND_LOGO = '/vrstrade-logo.jpg';
+const ASSET_BASE = import.meta.env.BASE_URL || '/';
+
+export const DEFAULT_HERO_IMAGE = `${ASSET_BASE}src/assets/images/vrstrade_hero_desk_1794928728889.jpg`;
+export const DEFAULT_MENTOR_IMAGE = `${ASSET_BASE}src/assets/images/vrstrade_mentor_portrait_1794928729791.jpg`;
+export const BRAND_LOGO = `${ASSET_BASE}vrstrade-logo.jpg`;
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
   founderName: 'VRS Mentor',

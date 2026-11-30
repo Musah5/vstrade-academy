@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { db, isAdminEmail } from '../firebase';
 import type { StaffAccount } from '../types';
 import { generateRandomSalt, normalizeStaffId, sha256Hex } from '../utils/format';
 import {
@@ -280,7 +280,8 @@ export const StaffPasscodeGate: React.FC<StaffPasscodeGateProps> = ({
     if (isCreating) {
       if (resetMode) {
         const expected = (user.email || '').trim().toLowerCase();
-        if (resetEmailCheck.trim().toLowerCase() !== expected) {
+        const entered = resetEmailCheck.trim().toLowerCase();
+        if (entered !== expected || (isOwner && !isAdminEmail(entered))) {
           const nextRl = recordFailedAttempt(gateBucket);
           if (nextRl.isLocked) {
             setCooldownRemainingMs(nextRl.remainingMs);
@@ -366,7 +367,11 @@ export const StaffPasscodeGate: React.FC<StaffPasscodeGateProps> = ({
   const isStaffLocked = staffCooldownMs > 0;
   const isOwnerLocked = cooldownRemainingMs > 0;
   const isCreating = !storedCred || resetMode;
-  const hasGoogleStaffAccess = Boolean(user && user.emailVerified && canAccessStaffPortal);
+  const isVerifiedOwner = Boolean(user?.emailVerified && isAdminEmail(user.email));
+  const isOwnerAuthorized = Boolean(isOwner && isVerifiedOwner);
+  const hasGoogleStaffAccess = Boolean(
+    user?.emailVerified && (isVerifiedOwner || (canAccessStaffPortal && !isOwner))
+  );
 
   return (
     <section className="py-10 sm:py-16 px-4">
@@ -395,7 +400,7 @@ export const StaffPasscodeGate: React.FC<StaffPasscodeGateProps> = ({
               {authMode === 'staff'
                 ? 'Sign in with your Owner-issued Staff ID & Password'
                 : hasGoogleStaffAccess
-                ? `${isOwner ? 'Verified Owner' : staffRole || 'Verified Staff'} · ${user?.email}`
+                ? `${isOwnerAuthorized ? 'Verified Owner' : staffRole || 'Verified Staff'} · ${user?.email}`
                 : 'Authorized VRSTRADE Owner Google verification'}
             </p>
           </div>

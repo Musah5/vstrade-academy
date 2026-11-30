@@ -30,11 +30,11 @@ import { TermsView } from './components/TermsView';
 import { UsdtDeskSection } from './components/UsdtDeskSection';
 import { BRAND_LOGO, DEFAULT_SITE_CONFIG } from './defaults';
 import {
-  ADMIN_EMAIL,
-  auth,
   db,
   handleFirestoreError,
+  isAdminEmail,
   OperationType,
+  auth,
 } from './firebase';
 import type {
   AppRoute,
@@ -176,9 +176,7 @@ export default function App() {
   const [staffTasks, setStaffTasks] = useState<StaffTask[]>([]);
   const [liveFx, setLiveFx] = useState<LiveFxSnapshot | null>(null);
 
-  const isAdmin = Boolean(
-    user?.emailVerified && (user.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase()
-  );
+  const isAdmin = Boolean(user?.emailVerified && isAdminEmail(user.email));
   const isGoogleStaffOrAdmin = isAdmin || Boolean(staffMember?.active);
 
   useEffect(() => {
