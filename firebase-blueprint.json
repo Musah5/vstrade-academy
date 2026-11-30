@@ -1,0 +1,420 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated student or visitor profile containing PII restricted to the owner and authorized staff.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "whatsapp": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "photo": { "type": "string", "maxLength": 120000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "whatsapp", "createdAt", "updatedAt"]
+    },
+    "Enrollment": {
+      "title": "Enrollment",
+      "description": "Course enrollment and payment verification record for a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "whatsapp": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "phone2": { "type": "string", "maxLength": 24 },
+        "photo": { "type": "string", "maxLength": 120000 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "listPrice": { "type": "number" },
+        "proposedPrice": { "type": "number" },
+        "promoCode": { "type": "string", "maxLength": 32 },
+        "promoDiscountUSD": { "type": "number" },
+        "amountUSD": { "type": "number" },
+        "amountGHS": { "type": "number" },
+        "amountNGN": { "type": "number" },
+        "payMethodId": { "type": "string", "maxLength": 64 },
+        "payMethod": { "type": "string", "maxLength": 80 },
+        "payAccount": { "type": "string", "maxLength": 200 },
+        "txn": { "type": "string", "maxLength": 200 },
+        "receipt": { "type": "string", "maxLength": 550000 },
+        "receiptThumb": { "type": "string", "maxLength": 90000 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "source": { "type": "string", "enum": ["online", "manual"] },
+        "status": { "type": "string", "enum": ["unverified", "pending", "approved"] },
+        "studentId": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "approvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "email", "whatsapp", "classId", "className", "listPrice", "amountUSD", "status", "createdAt", "updatedAt"]
+    },
+    "StudentRecord": {
+      "title": "StudentRecord",
+      "description": "Approved student credential and server-rule-protected graduation certificate record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "program": { "type": "string", "maxLength": 120 },
+        "accessCode": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "codeHash": { "type": "string", "maxLength": 128 },
+        "certIssued": { "type": "boolean" },
+        "certNumber": { "type": "string", "maxLength": 64 },
+        "certDate": { "type": "string", "maxLength": 40 },
+        "certDateIso": { "type": "string", "maxLength": 20 },
+        "certProgram": { "type": "string", "maxLength": 120 },
+        "certTheme": { "type": "string", "maxLength": 32 },
+        "printsUsed": { "type": "number" },
+        "certLockedName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "program", "certIssued", "printsUsed", "createdAt", "updatedAt"]
+    },
+    "UsdtOrder": {
+      "title": "UsdtOrder",
+      "description": "P2P USDT buy or sell order submitted by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "side": { "type": "string", "enum": ["buy", "sell"] },
+        "amount": { "type": "number" },
+        "cur": { "type": "string", "enum": ["GHS", "NGN"] },
+        "rate": { "type": "number" },
+        "total": { "type": "number" },
+        "network": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "wallet": { "type": "string", "maxLength": 160 },
+        "payout": { "type": "string", "maxLength": 300 },
+        "txn": { "type": "string", "maxLength": 200 },
+        "receipt": { "type": "string", "maxLength": 550000 },
+        "receiptThumb": { "type": "string", "maxLength": 90000 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "whatsapp": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "eta": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["pending", "processing", "completed", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "side", "amount", "cur", "rate", "total", "network", "name", "email", "whatsapp", "status", "createdAt", "updatedAt"]
+    },
+    "ManagedRequest": {
+      "title": "ManagedRequest",
+      "description": "Student request and capital funding proof for Premium Managed Account onboarding.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "whatsapp": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 180 },
+        "capital": { "type": "number" },
+        "payMethodId": { "type": "string", "maxLength": 64 },
+        "payMethod": { "type": "string", "maxLength": 80 },
+        "payAccount": { "type": "string", "maxLength": 200 },
+        "amountGHS": { "type": "number" },
+        "amountNGN": { "type": "number" },
+        "txn": { "type": "string", "maxLength": 200 },
+        "receipt": { "type": "string", "maxLength": 550000 },
+        "receiptThumb": { "type": "string", "maxLength": 90000 },
+        "paymentStatus": { "type": "string", "enum": ["awaiting_payment", "proof_submitted", "verified"] },
+        "agreed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "whatsapp", "capital", "agreed", "status", "createdAt", "updatedAt"]
+    },
+    "ManagedPortfolio": {
+      "title": "ManagedPortfolio",
+      "description": "Live managed trading portfolio metrics and trade ledger.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "whatsapp": { "type": "string", "maxLength": 24 },
+        "capital": { "type": "number" },
+        "adj": { "type": "number" },
+        "pl": { "type": "number" },
+        "equity": { "type": "number" },
+        "plPct": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "paused"] },
+        "managedBy": { "type": "string", "maxLength": 80 },
+        "shareClient": { "type": "number" },
+        "shareAdmin": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "log": { "type": "array" },
+        "history": { "type": "array" },
+        "approvedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "capital", "adj", "pl", "equity", "status", "log", "history", "approvedAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support inquiry and staff reply thread.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "contact": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "email": { "type": "string", "maxLength": 180 },
+        "whatsapp": { "type": "string", "maxLength": 24 },
+        "studentId": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "answered", "closed"] },
+        "replies": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "contact", "subject", "message", "status", "replies", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Community, free user, or student testimony awaiting admin moderation or published.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "program": { "type": "string", "maxLength": 120 },
+        "rating": { "type": "number" },
+        "text": { "type": "string", "minLength": 15, "maxLength": 600 },
+        "photo": { "type": "string", "maxLength": 350000 },
+        "status": { "type": "string", "enum": ["pending", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "rating", "text", "status", "createdAt", "updatedAt"]
+    },
+    "NewsPost": {
+      "title": "NewsPost",
+      "description": "Public academy announcement or market briefing post.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "pinned": { "type": "boolean" },
+        "photo": { "type": "string", "maxLength": 350000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "body", "pinned", "createdAt", "updatedAt"]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "Free trading guide download sign-up lead.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "email", "createdAt"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global site settings including programs, currency rates, USDT config, FAQs, and visibility flags.",
+      "type": "object",
+      "properties": {
+        "founderName": { "type": "string", "maxLength": 120 },
+        "founderTitle": { "type": "string", "maxLength": 160 },
+        "founderBio": { "type": "string", "maxLength": 1000 },
+        "storyStruggle": { "type": "string", "maxLength": 1500 },
+        "storyBreakthrough": { "type": "string", "maxLength": 1500 },
+        "storyPhilosophy": { "type": "string", "maxLength": 1500 },
+        "mentorPhoto": { "type": "string", "maxLength": 350000 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 180 },
+        "hours": { "type": "string", "maxLength": 120 },
+        "venue": { "type": "string", "maxLength": 240 },
+        "instagram": { "type": "string", "maxLength": 300 },
+        "x": { "type": "string", "maxLength": 300 },
+        "youtube": { "type": "string", "maxLength": 300 },
+        "telegram": { "type": "string", "maxLength": 300 },
+        "facebook": { "type": "string", "maxLength": 300 },
+        "payNote": { "type": "string", "maxLength": 400 },
+        "guideTitle": { "type": "string", "maxLength": 200 },
+        "mediaText": { "type": "string", "maxLength": 400 },
+        "termsUrl": { "type": "string", "maxLength": 400 },
+        "terms": { "type": "string", "maxLength": 25000 },
+        "cert": { "type": "object" },
+        "show": { "type": "object" },
+        "usdt": { "type": "object" },
+        "managed": { "type": "object" },
+        "rates": { "type": "object" },
+        "hero": { "type": "object" },
+        "stats": { "type": "array" },
+        "faqs": { "type": "array" },
+        "payments": { "type": "array" },
+        "paymentMethods": { "type": "array" },
+        "classes": { "type": "array" },
+        "promotions": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["founderName", "classes", "payments", "rates", "usdt", "managed", "hero", "show", "updatedAt"]
+    },
+    "HeroSlide": {
+      "title": "HeroSlide",
+      "description": "Hero background slideshow image.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "src": { "type": "string", "maxLength": 550000 },
+        "active": { "type": "boolean" },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "src", "active", "order", "createdAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Owner-issued staff authorization invite linking a verified email to workspace permissions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 80 },
+        "perms": { "type": "object" },
+        "active": { "type": "boolean" },
+        "claimedUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "name", "role", "perms", "active", "createdAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Active staff member role document verified by Firestore rules.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteId": { "type": "string", "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 80 },
+        "perms": { "type": "object" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "inviteId", "email", "name", "role", "perms", "active", "createdAt", "updatedAt"]
+    },
+    "StaffAccount": {
+      "title": "StaffAccount",
+      "description": "Owner-provisioned staff account authenticated via Staff ID and salted SHA-256 password hash.",
+      "type": "object",
+      "properties": {
+        "staffId": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 80 },
+        "perms": { "type": "object" },
+        "active": { "type": "boolean" },
+        "passSalt": { "type": "string", "minLength": 16, "maxLength": 64 },
+        "passHash": { "type": "string", "minLength": 64, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["staffId", "name", "role", "perms", "active", "passSalt", "passHash", "createdAt", "updatedAt"]
+    },
+    "StaffTask": {
+      "title": "StaffTask",
+      "description": "Operational task assigned by admin to a staff member.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assigneeUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assigneeInviteId": { "type": "string", "maxLength": 40 },
+        "assigneeStaffId": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "assigneeName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "detail": { "type": "string", "maxLength": 600 },
+        "due": { "type": "string", "maxLength": 60 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "done": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "assigneeUid", "title", "done", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User account profiles (PII restricted to owner and authorized admin/staff)."
+    },
+    "/enrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/Enrollment" },
+      "description": "Individual student enrollment & payment verification documents."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentRecord" },
+      "description": "Approved student credentials and certificate issuance & print counters."
+    },
+    "/usdtOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/UsdtOrder" },
+      "description": "Individual USDT Buy/Sell desk orders."
+    },
+    "/managedRequests/{userId}": {
+      "schema": { "$ref": "#/entities/ManagedRequest" },
+      "description": "Student requests for Premium Managed Accounts."
+    },
+    "/managedPortfolios/{userId}": {
+      "schema": { "$ref": "#/entities/ManagedPortfolio" },
+      "description": "Live managed portfolio stats, profit share, and trade logs."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support tickets and conversation replies."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Student testimonies (pending moderation and published)."
+    },
+    "/news/{newsId}": {
+      "schema": { "$ref": "#/entities/NewsPost" },
+      "description": "Public academy news and market updates."
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Free guide email lead captures."
+    },
+    "/siteConfig/{docId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Publicly readable, admin-editable academy site configuration."
+    },
+    "/heroSlides/{slideId}": {
+      "schema": { "$ref": "#/entities/HeroSlide" },
+      "description": "Homepage hero background slide assets."
+    },
+    "/staffInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Owner-created staff authorization invites."
+    },
+    "/staff/{staffUid}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Verified staff permissions synced from staffInvites."
+    },
+    "/staffAccounts/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffAccount" },
+      "description": "Owner-provisioned staff accounts authenticated via Staff ID and salted SHA-256 hash."
+    },
+    "/staffTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/StaffTask" },
+      "description": "Tasks assigned to staff members."
+    }
+  }
+}

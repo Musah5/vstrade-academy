@@ -1,0 +1,6 @@
+{
+  "name": "VRSTRADE Trading Academy",
+  "description": "Rule-based Forex and Crypto trading mentorship, USDT P2P desk, managed account tracking, and verified student certification portal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

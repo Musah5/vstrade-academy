@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>VRSTRADE Trading Academy</title>
+    <meta name="description" content="Rule-based Forex and Crypto trading mentorship, USDT P2P desk, managed account tracking, and verified student certification portal." />
+    <meta property="og:title" content="VRSTRADE Trading Academy" />
+    <meta property="og:description" content="Rule-based Forex and Crypto trading mentorship, USDT P2P desk, managed account tracking, and verified student certification portal." />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#080A0E" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('vrs-theme');
+          var theme = saved === 'light' ? 'light' : 'dark';
+          var root = document.documentElement;
+          if (theme === 'dark') {
+            root.classList.add('dark');
+          } else {
+            root.classList.remove('dark');
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#080A0E' : '#E6E9EE');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

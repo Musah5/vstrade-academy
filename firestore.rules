@@ -1,0 +1,676 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives & Identity Helpers ----------
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.email == 'musahy546@gmail.com';
+    }
+
+    function staffDoc() {
+      return get(/databases/$(database)/documents/staff/$(request.auth.uid));
+    }
+
+    function isActiveStaff() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+        && staffDoc().data.active == true;
+    }
+
+    function hasPerm(perm) {
+      return isAdmin() || (
+        isActiveStaff()
+        && staffDoc().data.perms is map
+        && perm in staffDoc().data.perms
+        && staffDoc().data.perms[perm] == true
+      );
+    }
+
+    function hasValidPerms(p) {
+      return p is map
+        && p.keys().hasOnly(['approvals', 'usdt', 'managed', 'support', 'news', 'settings'])
+        && (!('approvals' in p) || p.approvals is bool)
+        && (!('usdt' in p) || p.usdt is bool)
+        && (!('managed' in p) || p.managed is bool)
+        && (!('support' in p) || p.support is bool)
+        && (!('news' in p) || p.news is bool)
+        && (!('settings' in p) || p.settings is bool);
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 5 && val.size() <= 180 && val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    // ---------- Validation Blueprints ----------
+
+    function isValidUserProfile(d) {
+      return d.keys().hasAll(['uid', 'name', 'email', 'whatsapp', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'name', 'email', 'whatsapp', 'photo', 'createdAt', 'updatedAt'])
+        && isValidId(d.uid)
+        && isNonEmptyStr(d.name, 120)
+        && isValidEmail(d.email)
+        && d.whatsapp is string && d.whatsapp.size() >= 7 && d.whatsapp.size() <= 24
+        && (!('photo' in d) || isOptStr(d.photo, 120000))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidEnrollment(d) {
+      return d.keys().hasAll(['id', 'ownerUid', 'name', 'email', 'whatsapp', 'classId', 'className', 'listPrice', 'amountUSD', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'ownerUid', 'name', 'email', 'whatsapp', 'phone2', 'photo', 'classId', 'className', 'listPrice', 'proposedPrice', 'promoCode', 'promoDiscountUSD', 'amountUSD', 'amountGHS', 'amountNGN', 'payMethodId', 'payMethod', 'payAccount', 'txn', 'receipt', 'receiptThumb', 'message', 'source', 'status', 'studentId', 'createdAt', 'updatedAt', 'approvedAt'])
+        && isValidId(d.id)
+        && isValidId(d.ownerUid)
+        && isNonEmptyStr(d.name, 120)
+        && isValidEmail(d.email)
+        && d.whatsapp is string && d.whatsapp.size() >= 7 && d.whatsapp.size() <= 24
+        && (!('phone2' in d) || isOptStr(d.phone2, 24))
+        && (!('photo' in d) || isOptStr(d.photo, 120000))
+        && isNonEmptyStr(d.classId, 64)
+        && isNonEmptyStr(d.className, 120)
+        && d.listPrice is number && d.listPrice >= 0 && d.listPrice <= 1000000
+        && (!('proposedPrice' in d) || (d.proposedPrice is number && d.proposedPrice >= 0 && d.proposedPrice <= 1000000))
+        && (!('promoCode' in d) || isOptStr(d.promoCode, 32))
+        && (!('promoDiscountUSD' in d) || (d.promoDiscountUSD is number && d.promoDiscountUSD >= 0 && d.promoDiscountUSD <= 1000000))
+        && d.amountUSD is number && d.amountUSD >= 0 && d.amountUSD <= 1000000
+        && (!('amountGHS' in d) || (d.amountGHS is number && d.amountGHS >= 0 && d.amountGHS <= 10000000000))
+        && (!('amountNGN' in d) || (d.amountNGN is number && d.amountNGN >= 0 && d.amountNGN <= 10000000000))
+        && (!('payMethodId' in d) || isOptStr(d.payMethodId, 64))
+        && (!('payMethod' in d) || isOptStr(d.payMethod, 80))
+        && (!('payAccount' in d) || isOptStr(d.payAccount, 200))
+        && (!('txn' in d) || isOptStr(d.txn, 200))
+        && (!('receipt' in d) || isOptStr(d.receipt, 550000))
+        && (!('receiptThumb' in d) || isOptStr(d.receiptThumb, 90000))
+        && (!('message' in d) || isOptStr(d.message, 1500))
+        && (!('source' in d) || d.source in ['online', 'manual'])
+        && d.status in ['unverified', 'pending', 'approved']
+        && (!('studentId' in d) || isOptStr(d.studentId, 40))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp
+        && (!('approvedAt' in d) || d.approvedAt is timestamp);
+    }
+
+    function isValidStudent(d) {
+      return d.keys().hasAll(['id', 'ownerUid', 'name', 'program', 'certIssued', 'printsUsed', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'ownerUid', 'email', 'name', 'program', 'accessCode', 'codeHash', 'certIssued', 'certNumber', 'certDate', 'certDateIso', 'certProgram', 'certTheme', 'printsUsed', 'certLockedName', 'createdAt', 'updatedAt'])
+        && isValidId(d.id)
+        && isValidId(d.ownerUid)
+        && (!('email' in d) || isValidEmail(d.email))
+        && isNonEmptyStr(d.name, 120)
+        && isOptStr(d.program, 120)
+        && (!('accessCode' in d) || (d.accessCode is string && d.accessCode.size() >= 6 && d.accessCode.size() <= 32))
+        && (!('codeHash' in d) || isOptStr(d.codeHash, 128))
+        && d.certIssued is bool
+        && (!('certNumber' in d) || isOptStr(d.certNumber, 64))
+        && (!('certDate' in d) || isOptStr(d.certDate, 40))
+        && (!('certDateIso' in d) || isOptStr(d.certDateIso, 20))
+        && (!('certProgram' in d) || isOptStr(d.certProgram, 120))
+        && (!('certTheme' in d) || isOptStr(d.certTheme, 32))
+        && d.printsUsed is number && d.printsUsed >= 0 && d.printsUsed <= 10
+        && (!('certLockedName' in d) || isOptStr(d.certLockedName, 60))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidUsdtOrder(d) {
+      return d.keys().hasAll(['id', 'ownerUid', 'side', 'amount', 'cur', 'rate', 'total', 'network', 'wallet', 'name', 'email', 'whatsapp', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'ownerUid', 'side', 'amount', 'cur', 'rate', 'total', 'network', 'wallet', 'payout', 'txn', 'receipt', 'receiptThumb', 'name', 'email', 'whatsapp', 'eta', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(d.id)
+        && isValidId(d.ownerUid)
+        && d.side in ['buy', 'sell']
+        && d.amount is number && d.amount > 0 && d.amount <= 10000000
+        && d.cur in ['GHS', 'NGN']
+        && d.rate is number && d.rate > 0 && d.rate <= 1000000
+        && d.total is number && d.total > 0 && d.total <= 10000000000
+        && d.total >= (d.amount * d.rate) - 1 && d.total <= (d.amount * d.rate) + 1
+        && isNonEmptyStr(d.network, 40)
+        && d.wallet is string && d.wallet.size() >= 10 && d.wallet.size() <= 160
+        && ((d.side == 'buy' && (!('payout' in d) || isOptStr(d.payout, 300))) || (d.side == 'sell' && 'payout' in d && d.payout is string && d.payout.size() >= 5 && d.payout.size() <= 300))
+        && (!('txn' in d) || isOptStr(d.txn, 200))
+        && (!('receipt' in d) || isOptStr(d.receipt, 550000))
+        && (!('receiptThumb' in d) || isOptStr(d.receiptThumb, 90000))
+        && isNonEmptyStr(d.name, 120)
+        && isValidEmail(d.email)
+        && d.whatsapp is string && d.whatsapp.size() >= 7 && d.whatsapp.size() <= 24
+        && (!('eta' in d) || isOptStr(d.eta, 60))
+        && d.status in ['pending', 'processing', 'completed', 'declined']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidManagedRequest(d) {
+      return d.keys().hasAll(['uid', 'name', 'whatsapp', 'capital', 'agreed', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'name', 'whatsapp', 'email', 'capital', 'payMethodId', 'payMethod', 'payAccount', 'amountGHS', 'amountNGN', 'txn', 'receipt', 'receiptThumb', 'paymentStatus', 'agreed', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(d.uid)
+        && isNonEmptyStr(d.name, 120)
+        && d.whatsapp is string && d.whatsapp.size() >= 7 && d.whatsapp.size() <= 24
+        && (!('email' in d) || isOptStr(d.email, 180))
+        && d.capital is number && d.capital > 0 && d.capital <= 100000000
+        && (!('payMethodId' in d) || isOptStr(d.payMethodId, 64))
+        && (!('payMethod' in d) || isOptStr(d.payMethod, 80))
+        && (!('payAccount' in d) || isOptStr(d.payAccount, 200))
+        && (!('amountGHS' in d) || (d.amountGHS is number && d.amountGHS >= 0 && d.amountGHS <= 10000000000))
+        && (!('amountNGN' in d) || (d.amountNGN is number && d.amountNGN >= 0 && d.amountNGN <= 10000000000))
+        && (!('txn' in d) || isOptStr(d.txn, 200))
+        && (!('receipt' in d) || isOptStr(d.receipt, 550000))
+        && (!('receiptThumb' in d) || isOptStr(d.receiptThumb, 90000))
+        && (!('paymentStatus' in d) || d.paymentStatus in ['awaiting_payment', 'proof_submitted', 'verified'])
+        && d.agreed == true
+        && d.status in ['pending', 'approved', 'declined']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidManagedPortfolio(d) {
+      return d.keys().hasAll(['uid', 'name', 'capital', 'adj', 'pl', 'equity', 'status', 'log', 'history', 'approvedAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'name', 'whatsapp', 'capital', 'adj', 'pl', 'equity', 'plPct', 'status', 'managedBy', 'shareClient', 'shareAdmin', 'note', 'log', 'history', 'approvedAt', 'updatedAt'])
+        && isValidId(d.uid)
+        && isNonEmptyStr(d.name, 120)
+        && (!('whatsapp' in d) || isOptStr(d.whatsapp, 24))
+        && d.capital is number && d.capital >= 0
+        && d.adj is number
+        && d.pl is number
+        && d.equity is number && d.equity >= 0
+        && (!('plPct' in d) || d.plPct is number)
+        && d.status in ['active', 'paused']
+        && (!('managedBy' in d) || isOptStr(d.managedBy, 80))
+        && (!('shareClient' in d) || (d.shareClient is number && d.shareClient >= 0 && d.shareClient <= 100))
+        && (!('shareAdmin' in d) || (d.shareAdmin is number && d.shareAdmin >= 0 && d.shareAdmin <= 100))
+        && (!('note' in d) || isOptStr(d.note, 400))
+        && d.log is list && d.log.size() <= 300
+        && (d.log.size() == 0 || d.log[0] is map)
+        && d.history is list && d.history.size() <= 60
+        && (d.history.size() == 0 || d.history[0] is map)
+        && d.approvedAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidTicket(d) {
+      return d.keys().hasAll(['id', 'ownerUid', 'name', 'contact', 'subject', 'message', 'status', 'replies', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'ownerUid', 'name', 'contact', 'email', 'whatsapp', 'studentId', 'subject', 'message', 'status', 'replies', 'createdAt', 'updatedAt'])
+        && isValidId(d.id)
+        && isValidId(d.ownerUid)
+        && isNonEmptyStr(d.name, 120)
+        && d.contact is string && d.contact.size() >= 3 && d.contact.size() <= 180
+        && (!('email' in d) || isOptStr(d.email, 180))
+        && (!('whatsapp' in d) || isOptStr(d.whatsapp, 24))
+        && (!('studentId' in d) || isOptStr(d.studentId, 40))
+        && isNonEmptyStr(d.subject, 160)
+        && isNonEmptyStr(d.message, 2000)
+        && d.status in ['open', 'answered', 'closed']
+        && d.replies is list && d.replies.size() <= 50
+        && (d.replies.size() == 0 || d.replies[0] is map)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidReview(d) {
+      return d.keys().hasAll(['id', 'ownerUid', 'name', 'rating', 'text', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'ownerUid', 'studentId', 'name', 'program', 'rating', 'text', 'photo', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(d.id)
+        && isValidId(d.ownerUid)
+        && (!('studentId' in d) || isOptStr(d.studentId, 40))
+        && isNonEmptyStr(d.name, 120)
+        && (!('program' in d) || isOptStr(d.program, 120))
+        && d.rating is number && d.rating >= 1 && d.rating <= 5
+        && d.text is string && d.text.size() >= 15 && d.text.size() <= 600
+        && (!('photo' in d) || isOptStr(d.photo, 350000))
+        && d.status in ['pending', 'published']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidNews(d) {
+      return d.keys().hasAll(['id', 'title', 'body', 'pinned', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'title', 'body', 'pinned', 'photo', 'createdAt', 'updatedAt'])
+        && isValidId(d.id)
+        && isNonEmptyStr(d.title, 160)
+        && isNonEmptyStr(d.body, 4000)
+        && d.pinned is bool
+        && (!('photo' in d) || isOptStr(d.photo, 350000))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidLead(d) {
+      return d.keys().hasAll(['id', 'ownerUid', 'name', 'email', 'createdAt'])
+        && d.keys().hasOnly(['id', 'ownerUid', 'name', 'email', 'createdAt'])
+        && isValidId(d.id)
+        && isValidId(d.ownerUid)
+        && isNonEmptyStr(d.name, 120)
+        && isValidEmail(d.email)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidSiteConfig(d) {
+      return d.keys().hasAll(['founderName', 'classes', 'payments', 'rates', 'usdt', 'managed', 'hero', 'show', 'updatedAt'])
+        && d.keys().hasOnly(['founderName', 'founderTitle', 'founderBio', 'storyStruggle', 'storyBreakthrough', 'storyPhilosophy', 'mentorPhoto', 'whatsapp', 'phone', 'email', 'hours', 'venue', 'instagram', 'x', 'youtube', 'telegram', 'facebook', 'payNote', 'guideTitle', 'mediaText', 'termsUrl', 'terms', 'cert', 'show', 'usdt', 'managed', 'rates', 'hero', 'stats', 'faqs', 'payments', 'paymentMethods', 'classes', 'promotions', 'updatedAt'])
+        && isOptStr(d.founderName, 120)
+        && (!('founderTitle' in d) || isOptStr(d.founderTitle, 160))
+        && (!('founderBio' in d) || isOptStr(d.founderBio, 1000))
+        && (!('storyStruggle' in d) || isOptStr(d.storyStruggle, 1500))
+        && (!('storyBreakthrough' in d) || isOptStr(d.storyBreakthrough, 1500))
+        && (!('storyPhilosophy' in d) || isOptStr(d.storyPhilosophy, 1500))
+        && (!('mentorPhoto' in d) || isOptStr(d.mentorPhoto, 350000))
+        && (!('whatsapp' in d) || isOptStr(d.whatsapp, 40))
+        && (!('phone' in d) || isOptStr(d.phone, 40))
+        && (!('email' in d) || isOptStr(d.email, 180))
+        && (!('hours' in d) || isOptStr(d.hours, 120))
+        && (!('venue' in d) || isOptStr(d.venue, 240))
+        && (!('instagram' in d) || isOptStr(d.instagram, 300))
+        && (!('x' in d) || isOptStr(d.x, 300))
+        && (!('youtube' in d) || isOptStr(d.youtube, 300))
+        && (!('telegram' in d) || isOptStr(d.telegram, 300))
+        && (!('facebook' in d) || isOptStr(d.facebook, 300))
+        && (!('payNote' in d) || isOptStr(d.payNote, 400))
+        && (!('guideTitle' in d) || isOptStr(d.guideTitle, 200))
+        && (!('mediaText' in d) || isOptStr(d.mediaText, 400))
+        && (!('termsUrl' in d) || isOptStr(d.termsUrl, 400))
+        && (!('terms' in d) || isOptStr(d.terms, 25000))
+        && d.classes is list && d.classes.size() >= 1 && d.classes.size() <= 12 && d.classes[0] is map
+        && d.payments is list && d.payments.size() <= 12 && (d.payments.size() == 0 || d.payments[0] is map)
+        && (!('paymentMethods' in d) || (d.paymentMethods is list && d.paymentMethods.size() <= 12 && (d.paymentMethods.size() == 0 || d.paymentMethods[0] is map)))
+        && (!('promotions' in d) || (d.promotions is list && d.promotions.size() <= 40 && (d.promotions.size() == 0 || d.promotions[0] is map)))
+        && (!('stats' in d) || (d.stats is list && d.stats.size() <= 8 && (d.stats.size() == 0 || d.stats[0] is map)))
+        && (!('faqs' in d) || (d.faqs is list && d.faqs.size() <= 25 && (d.faqs.size() == 0 || d.faqs[0] is map)))
+        && d.rates is map && d.usdt is map && d.managed is map && d.hero is map && d.show is map
+        && (!('paymentMethods' in d.managed) || (d.managed.paymentMethods is list && d.managed.paymentMethods.size() <= 12 && (d.managed.paymentMethods.size() == 0 || d.managed.paymentMethods[0] is map)))
+        && (!('cert' in d) || d.cert is map)
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidHeroSlide(d) {
+      return d.keys().hasAll(['id', 'src', 'active', 'order', 'createdAt'])
+        && d.keys().hasOnly(['id', 'src', 'active', 'order', 'createdAt'])
+        && isValidId(d.id)
+        && isNonEmptyStr(d.src, 550000)
+        && d.active is bool
+        && d.order is number
+        && d.createdAt is timestamp;
+    }
+
+    function isValidStaffInvite(d) {
+      return d.keys().hasAll(['id', 'email', 'name', 'role', 'perms', 'active', 'createdAt'])
+        && d.keys().hasOnly(['id', 'email', 'name', 'role', 'perms', 'active', 'claimedUid', 'createdAt'])
+        && isValidId(d.id)
+        && isValidEmail(d.email)
+        && isNonEmptyStr(d.name, 120)
+        && isOptStr(d.role, 80)
+        && hasValidPerms(d.perms)
+        && d.active is bool
+        && (!('claimedUid' in d) || isOptStr(d.claimedUid, 128))
+        && d.createdAt is timestamp;
+    }
+
+    function isValidStaffMember(d) {
+      return d.keys().hasAll(['uid', 'inviteId', 'email', 'name', 'role', 'perms', 'active', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'inviteId', 'email', 'name', 'role', 'perms', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(d.uid)
+        && isValidId(d.inviteId)
+        && isValidEmail(d.email)
+        && isNonEmptyStr(d.name, 120)
+        && isOptStr(d.role, 80)
+        && hasValidPerms(d.perms)
+        && d.active is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidStaffAccount(d) {
+      return d.keys().hasAll(['staffId', 'name', 'role', 'perms', 'active', 'passSalt', 'passHash', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['staffId', 'name', 'role', 'perms', 'active', 'passSalt', 'passHash', 'createdAt', 'updatedAt'])
+        && isValidId(d.staffId)
+        && d.staffId.size() >= 3 && d.staffId.size() <= 40
+        && d.staffId.matches('^[A-Z0-9_\\-]+$')
+        && isNonEmptyStr(d.name, 120)
+        && isOptStr(d.role, 80)
+        && hasValidPerms(d.perms)
+        && d.active is bool
+        && d.passSalt is string && d.passSalt.size() >= 16 && d.passSalt.size() <= 64
+        && d.passHash is string && d.passHash.size() >= 64 && d.passHash.size() <= 128
+        && d.passHash.matches('^[a-fA-F0-9]+$')
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidStaffTask(d) {
+      return d.keys().hasAll(['id', 'assigneeUid', 'title', 'done', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'assigneeUid', 'assigneeInviteId', 'assigneeStaffId', 'assigneeName', 'title', 'detail', 'due', 'priority', 'done', 'createdAt', 'updatedAt'])
+        && isValidId(d.id)
+        && isValidId(d.assigneeUid)
+        && (!('assigneeInviteId' in d) || isOptStr(d.assigneeInviteId, 40))
+        && (!('assigneeStaffId' in d) || (d.assigneeStaffId is string && d.assigneeStaffId.size() >= 3 && d.assigneeStaffId.size() <= 40 && d.assigneeStaffId.matches('^[A-Z0-9_\\-]+$')))
+        && (!('assigneeName' in d) || isOptStr(d.assigneeName, 120))
+        && isNonEmptyStr(d.title, 180)
+        && (!('detail' in d) || isOptStr(d.detail, 600))
+        && (!('due' in d) || isOptStr(d.due, 60))
+        && (!('priority' in d) || d.priority in ['low', 'medium', 'high'])
+        && d.done is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    // ---------- Connection Check ----------
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ---------- Public Site Config & Content ----------
+    match /siteConfig/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(docId) && isValidSiteConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /heroSlides/{slideId} {
+      allow get: if isValidId(slideId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == slideId && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(slideId);
+    }
+
+    match /news/{newsId} {
+      allow get: if isValidId(newsId);
+      allow list: if true;
+      allow create: if hasPerm('news') && isValidId(newsId) && isValidNews(incoming()) && incoming().id == newsId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if hasPerm('news') && isValidId(newsId) && isValidNews(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if hasPerm('news') && isValidId(newsId);
+    }
+
+    // ---------- User Profiles (Strictly Isolated to Owner & Admin) ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || isOwner(userId));
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == userId && incoming().createdAt == request.time && incoming().updatedAt == request.time && (isAdmin() || isOwner(userId));
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'whatsapp', 'photo', 'updatedAt']))
+      );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---------- Enrollments ----------
+    match /enrollments/{enrollmentId} {
+      allow get: if isValidId(enrollmentId) && (
+        isAdmin() ||
+        hasPerm('approvals') ||
+        isOwner(existing().ownerUid) ||
+        (isSignedIn() && existing().source == 'manual' && existing().email == request.auth.token.email.lower())
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        hasPerm('approvals') ||
+        resource.data.ownerUid == request.auth.uid ||
+        (resource.data.source == 'manual' && resource.data.email == request.auth.token.email.lower())
+      );
+      allow create: if isSignedIn() && isValidId(enrollmentId) && isValidEnrollment(incoming()) && incoming().id == enrollmentId && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        (hasPerm('approvals') && incoming().source == 'manual') ||
+        (
+          incoming().ownerUid == request.auth.uid
+          && incoming().source == 'online'
+          && incoming().status in ['unverified', 'pending']
+          && (incoming().status == 'unverified' || ('receipt' in incoming() && incoming().receipt.size() > 0) || ('txn' in incoming() && incoming().txn.size() > 0))
+          && !('studentId' in incoming())
+          && !('approvedAt' in incoming())
+        )
+      );
+      allow update: if isSignedIn() && isValidId(enrollmentId) && isValidEnrollment(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        (
+          hasPerm('approvals')
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().source == existing().source
+          && incoming().name == existing().name
+          && incoming().email == existing().email
+          && incoming().diff(existing()).affectedKeys().hasOnly(['amountUSD', 'amountGHS', 'amountNGN', 'status', 'studentId', 'approvedAt', 'updatedAt'])
+        ) ||
+        (
+          isOwner(existing().ownerUid)
+          && incoming().ownerUid == existing().ownerUid
+          && existing().status != 'approved'
+          && incoming().status in ['unverified', 'pending']
+          && (incoming().status == 'unverified' || ('receipt' in incoming() && incoming().receipt.size() > 0) || ('txn' in incoming() && incoming().txn.size() > 0))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['receipt', 'receiptThumb', 'txn', 'status', 'updatedAt'])
+        ) ||
+        (
+          existing().source == 'manual'
+          && existing().email == request.auth.token.email.lower()
+          && incoming().ownerUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(enrollmentId) && (isAdmin() || (hasPerm('approvals') && existing().status != 'approved'));
+    }
+
+    // ---------- Approved Students & Certificates ----------
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (isAdmin() || hasPerm('approvals') || isOwner(existing().ownerUid) || (isSignedIn() && 'email' in existing() && existing().email == request.auth.token.email.lower()));
+      allow list: if isSignedIn() && (isAdmin() || hasPerm('approvals') || resource.data.ownerUid == request.auth.uid || ('email' in resource.data && resource.data.email == request.auth.token.email.lower()));
+      allow create: if (isAdmin() || hasPerm('approvals')) && isValidId(studentId) && isValidStudent(incoming()) && incoming().id == studentId && incoming().printsUsed == 0 && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(studentId) && isValidStudent(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        hasPerm('approvals') ||
+        (
+          isOwner(existing().ownerUid)
+          && incoming().ownerUid == existing().ownerUid
+          && existing().certIssued == true
+          && existing().printsUsed < 3
+          && incoming().printsUsed == existing().printsUsed + 1
+          && (existing().printsUsed == 0 || incoming().certLockedName == existing().certLockedName)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['printsUsed', 'certLockedName', 'updatedAt'])
+        ) ||
+        (
+          (isOwner(existing().ownerUid) || (isSignedIn() && 'email' in existing() && existing().email == request.auth.token.email.lower()))
+          && incoming().ownerUid == existing().ownerUid
+          && !('accessCode' in existing())
+          && ('accessCode' in incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['accessCode', 'codeHash', 'updatedAt'])
+        ) ||
+        (
+          'email' in existing()
+          && existing().email == request.auth.token.email.lower()
+          && incoming().ownerUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(studentId);
+    }
+
+    // ---------- USDT Orders ----------
+    match /usdtOrders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || hasPerm('usdt') || isOwner(existing().ownerUid));
+      allow list: if isSignedIn() && (isAdmin() || hasPerm('usdt') || resource.data.ownerUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(orderId) && isValidUsdtOrder(incoming()) && incoming().id == orderId && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        (
+          incoming().ownerUid == request.auth.uid
+          && incoming().status == 'pending'
+          && (('receipt' in incoming() && incoming().receipt.size() > 0) || ('txn' in incoming() && incoming().txn.size() > 0))
+        )
+      );
+      allow update: if isSignedIn() && isValidId(orderId) && isValidUsdtOrder(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        (
+          hasPerm('usdt')
+          && incoming().ownerUid == existing().ownerUid
+          && !(existing().status in ['completed', 'declined'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'eta', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(orderId) && (isAdmin() || (hasPerm('usdt') && existing().status == 'pending'));
+    }
+
+    // ---------- Managed Requests & Live Portfolios ----------
+    match /managedRequests/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || hasPerm('managed') || isOwner(userId));
+      allow list: if isSignedIn() && (isAdmin() || hasPerm('managed') || resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(userId) && isValidManagedRequest(incoming()) && incoming().uid == userId && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        (
+          isOwner(userId)
+          && incoming().status == 'pending'
+          && (
+            !('paymentStatus' in incoming())
+            || incoming().paymentStatus == 'awaiting_payment'
+            || (incoming().paymentStatus == 'proof_submitted' && (('receipt' in incoming() && incoming().receipt.size() > 0) || ('txn' in incoming() && incoming().txn.size() > 0)))
+          )
+        )
+      );
+      allow update: if isSignedIn() && isValidId(userId) && isValidManagedRequest(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        (
+          hasPerm('managed')
+          && existing().status != 'approved'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
+        ) ||
+        (
+          isOwner(userId)
+          && existing().status in ['pending', 'declined']
+          && incoming().status == 'pending'
+          && (
+            !('paymentStatus' in incoming())
+            || incoming().paymentStatus == 'awaiting_payment'
+            || (incoming().paymentStatus == 'proof_submitted' && (('receipt' in incoming() && incoming().receipt.size() > 0) || ('txn' in incoming() && incoming().txn.size() > 0)))
+          )
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'whatsapp', 'email', 'capital', 'payMethodId', 'payMethod', 'payAccount', 'amountGHS', 'amountNGN', 'txn', 'receipt', 'receiptThumb', 'paymentStatus', 'agreed', 'status', 'updatedAt'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /managedPortfolios/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || hasPerm('managed') || isOwner(userId));
+      allow list: if isSignedIn() && (isAdmin() || hasPerm('managed') || resource.data.uid == request.auth.uid);
+      allow create: if (isAdmin() || hasPerm('managed')) && isValidId(userId) && isValidManagedPortfolio(incoming()) && incoming().uid == userId && incoming().approvedAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isAdmin() || hasPerm('managed')) && isValidId(userId) && isValidManagedPortfolio(incoming()) && incoming().uid == existing().uid && incoming().approvedAt == existing().approvedAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---------- Support Tickets ----------
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || hasPerm('support') || isOwner(existing().ownerUid));
+      allow list: if isSignedIn() && (isAdmin() || hasPerm('support') || resource.data.ownerUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == ticketId && incoming().ownerUid == request.auth.uid && incoming().status == 'open' && incoming().replies.size() == 0 && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == existing().id && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        hasPerm('support') ||
+        (isOwner(existing().ownerUid) && incoming().status in ['open', 'closed'] && incoming().diff(existing()).affectedKeys().hasOnly(['replies', 'status', 'updatedAt']))
+      );
+      allow delete: if (isAdmin() || hasPerm('support')) && isValidId(ticketId);
+    }
+
+    // ---------- Reviews & Moderation ----------
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (existing().status == 'published' || isAdmin() || hasPerm('support') || isOwner(existing().ownerUid));
+      allow list: if resource.data.status == 'published' || (isSignedIn() && (isAdmin() || hasPerm('support') || resource.data.ownerUid == request.auth.uid));
+      allow create: if isValidId(reviewId) && isValidReview(incoming()) && incoming().id == reviewId && incoming().status == 'pending' && incoming().createdAt == request.time && incoming().updatedAt == request.time && ((isSignedIn() && incoming().ownerUid == request.auth.uid) || (!isSignedIn() && incoming().ownerUid == 'visitor'));
+      allow update: if (isAdmin() || hasPerm('support')) && isValidId(reviewId) && isValidReview(incoming()) && incoming().id == existing().id && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if (isAdmin() || hasPerm('support')) && isValidId(reviewId);
+    }
+
+    // ---------- Free Guide Leads ----------
+    match /leads/{leadId} {
+      allow get: if isValidId(leadId) && (isOwner(existing().ownerUid) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(leadId) && isValidLead(incoming()) && incoming().id == leadId && incoming().createdAt == request.time && ((isSignedIn() && incoming().ownerUid == request.auth.uid) || (!isSignedIn() && incoming().ownerUid == 'visitor'));
+      allow delete: if isAdmin() && isValidId(leadId);
+    }
+
+    // ---------- Staff RBAC & Tasks ----------
+    match /staffInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && (isAdmin() || (isSignedIn() && existing().email == request.auth.token.email.lower()));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.email == request.auth.token.email.lower());
+      allow create: if isAdmin() && isValidId(inviteId) && isValidStaffInvite(incoming()) && incoming().id == inviteId && incoming().createdAt == request.time;
+      allow update: if isValidId(inviteId) && isValidStaffInvite(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && (
+        isAdmin() ||
+        (
+          isSignedIn()
+          && existing().email == request.auth.token.email.lower()
+          && existing().active == true
+          && !('claimedUid' in existing())
+          && incoming().claimedUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['claimedUid'])
+          && existsAfter(/databases/$(database)/documents/staff/$(request.auth.uid))
+        )
+      );
+      allow delete: if isAdmin() && isValidId(inviteId);
+    }
+
+    match /staff/{staffUid} {
+      allow get: if isValidId(staffUid) && (isOwner(staffUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(staffUid) && isValidStaffMember(incoming()) && incoming().uid == staffUid && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        (
+          isOwner(staffUid)
+          && exists(/databases/$(database)/documents/staffInvites/$(incoming().inviteId))
+          && get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.email == request.auth.token.email.lower()
+          && get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.active == true
+          && !('claimedUid' in get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data)
+          && incoming().email == request.auth.token.email.lower()
+          && incoming().name == get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.name
+          && incoming().role == get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.role
+          && incoming().perms == get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.perms
+          && incoming().active == true
+        )
+      );
+      allow update: if isAdmin() && isValidId(staffUid) && isValidStaffMember(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(staffUid);
+    }
+
+    match /staffAccounts/{staffId} {
+      allow get: if isValidId(staffId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(staffId) && isValidStaffAccount(incoming()) && incoming().staffId == staffId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(staffId) && isValidStaffAccount(incoming()) && incoming().staffId == existing().staffId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(staffId);
+    }
+
+    match /staffTasks/{taskId} {
+      allow get: if isValidId(taskId) && (isAdmin() || isOwner(existing().assigneeUid) || ('assigneeStaffId' in existing() && isValidId(existing().assigneeStaffId)));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.assigneeUid == request.auth.uid) || ('assigneeStaffId' in resource.data && resource.data.assigneeStaffId is string && resource.data.assigneeStaffId.size() >= 3);
+      allow create: if isAdmin() && isValidId(taskId) && isValidStaffTask(incoming()) && incoming().id == taskId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(taskId) && isValidStaffTask(incoming()) && incoming().id == existing().id && incoming().assigneeUid == existing().assigneeUid && (!('assigneeStaffId' in existing()) || incoming().assigneeStaffId == existing().assigneeStaffId) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isAdmin() ||
+        (isOwner(existing().assigneeUid) && incoming().diff(existing()).affectedKeys().hasOnly(['done', 'updatedAt'])) ||
+        ('assigneeStaffId' in existing() && isValidId(existing().assigneeStaffId) && exists(/databases/$(database)/documents/staffAccounts/$(existing().assigneeStaffId)) && get(/databases/$(database)/documents/staffAccounts/$(existing().assigneeStaffId)).data.active == true && incoming().diff(existing()).affectedKeys().hasOnly(['done', 'updatedAt']))
+      );
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+  }
+}
