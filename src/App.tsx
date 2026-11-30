@@ -30,11 +30,12 @@ import { TermsView } from './components/TermsView';
 import { UsdtDeskSection } from './components/UsdtDeskSection';
 import { BRAND_LOGO, DEFAULT_SITE_CONFIG } from './defaults';
 import {
+  ADMIN_EMAIL,
+  auth,
   db,
   handleFirestoreError,
   isAdminEmail,
   OperationType,
-  auth,
 } from './firebase';
 import type {
   AppRoute,
@@ -141,7 +142,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [staffMember, setStaffMember] = useState<StaffMember | null>(null);
-  const [staffUnlocked, setStaffUnlocked] = useState(false);
+  const [adminMasterUnlocked, setAdminMasterUnlocked] = useState(false);
   const [staffSessionAccount, setStaffSessionAccount] = useState<StaffAccount | null>(null);
   const [staffSessionTasks, setStaffSessionTasks] = useState<StaffTask[]>([]);
 
@@ -176,24 +177,18 @@ export default function App() {
   const [staffTasks, setStaffTasks] = useState<StaffTask[]>([]);
   const [liveFx, setLiveFx] = useState<LiveFxSnapshot | null>(null);
 
-  const isAdmin = Boolean(user?.emailVerified && isAdminEmail(user.email));
-  const isGoogleStaffOrAdmin = isAdmin || Boolean(staffMember?.active);
-
-  useEffect(() => {
-    if (!user || !isGoogleStaffOrAdmin) {
-      setStaffUnlocked(false);
-    }
-  }, [user, isGoogleStaffOrAdmin]);
+  const isFirebaseOwner = Boolean(user?.emailVerified && isAdminEmail(user.email));
+  const isGoogleStaffOrAdmin = isFirebaseOwner || Boolean(staffMember?.active);
 
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
   const siteCfgLoadedRef = useRef(false);
-  const isAdminRef = useRef(isAdmin);
-  isAdminRef.current = isAdmin;
+  const isFirebaseOwnerRef = useRef(isFirebaseOwner);
+  isFirebaseOwnerRef.current = isFirebaseOwner;
   const lastDbCacheWriteRef = useRef<number>(0);
 
   const persistLiveRateToDb = useCallback(async (snap: LiveFxSnapshot, forceWrite = false) => {
-    if (!isAdminRef.current || !siteCfgLoadedRef.current) return;
+    if (!isFirebaseOwnerRef.current || !siteCfgLoadedRef.current) return;
     if (snap.source !== 'live') return;
     const latestCfg = cfgRef.current;
     if (latestCfg.rates.mode === 'manual') return;
@@ -445,7 +440,7 @@ export default function App() {
   const handleSignOut = async () => {
     await signOut(auth);
     setPortalModalOpen(false);
-    setStaffUnlocked(false);
+    setAdminMasterUnlocked(false);
     setStaffMember(null);
     setStaffSessionAccount(null);
     setStaffSessionTasks([]);
@@ -738,10 +733,10 @@ export default function App() {
     }
 
     const unsubs: (() => void)[] = [];
-    const canApprovals = isAdmin || Boolean(staffMember?.perms?.approvals);
-    const canUsdt = isAdmin || Boolean(staffMember?.perms?.usdt);
-    const canManaged = isAdmin || Boolean(staffMember?.perms?.managed);
-    const canSupport = isAdmin || Boolean(staffMember?.perms?.support);
+    const canApprovals = isFirebaseOwner || Boolean(staffMember?.perms?.approvals);
+    const canUsdt = isFirebaseOwner || Boolean(staffMember?.perms?.usdt);
+    const canManaged = isFirebaseOwner || Boolean(staffMember?.perms?.managed);
+    const canSupport = isFirebaseOwner || Boolean(staffMember?.perms?.support);
 
     if (canApprovals) {
       unsubs.push(
@@ -824,7 +819,7 @@ export default function App() {
       );
     }
 
-    if (isAdmin) {
+    if (isFirebaseOwner) {
       unsubs.push(
         onSnapshot(
           collection(db, 'leads'),
@@ -865,7 +860,7 @@ export default function App() {
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [user, isGoogleStaffOrAdmin, isAdmin, staffMember]);
+  }, [user, isGoogleStaffOrAdmin, isFirebaseOwner, staffMember]);
 
   // Live Staff ID Session & Assigned Tasks Listener (revokes access immediately on Owner deactivation)
   useEffect(() => {
@@ -925,58 +920,57 @@ export default function App() {
 
   const { effectiveCfg } = computeEffectiveConfig(cfg, liveFx);
   const adminHost = isAdminHost();
-  const isGooglePortalUnlocked = Boolean(
-    user && user.emailVerified && isGoogleStaffOrAdmin && staffUnlocked
-  );
+  const isOwnerUnlocked = adminMasterUnlocked;
   const isStaffAccountUnlocked = Boolean(staffSessionAccount?.active);
-  const isPortalUnlocked = isGooglePortalUnlocked || isStaffAccountUnlocked;
+  const isPortalUnlocked = isOwnerUnlocked || isStaffAccountUnlocked;
+
+  const lockPortalSession = () => {
+    setAdminMasterUnlocked(false);
+    setStaffSessionAccount(null);
+    setStaffSessionTasks([]);
+  };
 
   const staffWorkspaceElement = isPortalUnlocked ? (
     <AdminPortal
       user={user}
-      isAdmin={isAdmin}
-      staffMember={staffMember}
-      staffAccountSession={staffSessionAccount}
+      isAdmin={isOwnerUnlocked}
+      cloudSyncActive={isFirebaseOwner}
+      staffMember={null}
+      staffAccountSession={isOwnerUnlocked ? null : staffSessionAccount}
       previewMode={false}
-      onSignIn={() => void handleSignIn()}
-      onLockPortal={() => {
-        setStaffUnlocked(false);
-        setStaffSessionAccount(null);
-        setStaffSessionTasks([]);
-      }}
+      onLockPortal={lockPortalSession}
       cfg={cfg}
       effectiveCfg={effectiveCfg}
       liveFx={liveFx}
       onRefreshLiveFx={() => refreshLiveRates(true)}
-      enrollments={allEnrollments}
-      students={allStudents}
-      usdtOrders={allUsdtOrders}
-      managedRequests={allManagedRequests}
-      managedPortfolios={allPortfolios}
-      tickets={allTickets}
-      reviews={allReviews}
+      enrollments={isOwnerUnlocked ? allEnrollments : []}
+      students={isOwnerUnlocked ? allStudents : []}
+      usdtOrders={isOwnerUnlocked ? allUsdtOrders : []}
+      managedRequests={isOwnerUnlocked ? allManagedRequests : []}
+      managedPortfolios={isOwnerUnlocked ? allPortfolios : []}
+      tickets={isOwnerUnlocked ? allTickets : []}
+      reviews={isOwnerUnlocked ? allReviews : []}
       news={news}
-      leads={allLeads}
+      leads={isOwnerUnlocked ? allLeads : []}
       heroSlides={heroSlides}
-      staffInvites={staffInvites}
-      staffMembers={staffMembers}
-      staffAccounts={staffAccounts}
-      staffTasks={isGoogleStaffOrAdmin ? staffTasks : staffSessionTasks}
+      staffInvites={isOwnerUnlocked ? staffInvites : []}
+      staffMembers={isOwnerUnlocked ? staffMembers : []}
+      staffAccounts={isOwnerUnlocked ? staffAccounts : []}
+      staffTasks={isOwnerUnlocked ? (isFirebaseOwner ? staffTasks : []) : staffSessionTasks}
       onPreviewUpdateCfg={(nextCfg) => setCfg(nextCfg)}
       onToast={showToast}
     />
   ) : (
     <StaffPasscodeGate
-      user={user}
-      canAccessStaffPortal={isGoogleStaffOrAdmin}
-      isOwner={isAdmin}
-      staffRole={staffMember?.role}
-      onUnlock={() => setStaffUnlocked(true)}
+      onUnlockAdminOwner={() => {
+        setStaffSessionAccount(null);
+        setStaffSessionTasks([]);
+        setAdminMasterUnlocked(true);
+      }}
       onUnlockStaffAccount={(acct) => {
+        setAdminMasterUnlocked(false);
         setStaffSessionAccount(acct);
       }}
-      onSignIn={() => void handleSignIn()}
-      onSignOut={() => void handleSignOut()}
       onBackHome={() => handleNavigate('home', 'top')}
       onToast={showToast}
     />
@@ -1000,23 +994,18 @@ export default function App() {
                 </span>
               </span>
             </div>
-            {(user || staffSessionAccount) && (
+            {isPortalUnlocked && (
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-300 hidden sm:inline">
-                  {staffSessionAccount
-                    ? `${staffSessionAccount.name} (${staffSessionAccount.staffId})`
-                    : user?.email}
+                  {isOwnerUnlocked
+                    ? `Owner (${ADMIN_EMAIL})`
+                    : `${staffSessionAccount?.name} (${staffSessionAccount?.staffId})`}
                 </span>
                 <button
                   type="button"
                   onClick={() => {
-                    if (user) {
-                      void handleSignOut();
-                    } else {
-                      setStaffSessionAccount(null);
-                      setStaffSessionTasks([]);
-                      showToast('Signed out of staff session.');
-                    }
+                    lockPortalSession();
+                    showToast('Locked Taahoomaa38@. workspace.');
                   }}
                   className="vrs-btn-danger h-9 px-3 text-xs"
                 >

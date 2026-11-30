@@ -28,7 +28,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   CertConfig,
   Enrollment,
@@ -61,6 +61,7 @@ import { AdminSettingsPanel } from './admin/AdminSettingsPanel';
 interface AdminPortalProps {
   user: User | null;
   isAdmin: boolean;
+  cloudSyncActive?: boolean;
   staffMember: StaffMember | null;
   staffAccountSession?: StaffAccount | null;
   previewMode?: boolean;
@@ -105,6 +106,7 @@ type WorkspaceId =
 export const AdminPortal: React.FC<AdminPortalProps> = ({
   user,
   isAdmin,
+  cloudSyncActive = true,
   staffMember,
   staffAccountSession = null,
   previewMode = false,
@@ -132,6 +134,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   onToast,
 }) => {
   const effectiveAdmin = previewMode || isAdmin;
+  const safeWriteMode = previewMode || (effectiveAdmin && !cloudSyncActive);
   const isGoogleStaff = Boolean(!effectiveAdmin && staffMember?.active);
   const isStaffIdSession = Boolean(!effectiveAdmin && !isGoogleStaff && staffAccountSession?.active);
   const canApprovals = effectiveAdmin || Boolean(isGoogleStaff && staffMember?.perms?.approvals);
@@ -361,9 +364,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   }, [deskMenuOpen]);
 
   const saveSiteConfig = async (nextCfg: SiteConfig) => {
-    if (previewMode) {
+    if (safeWriteMode) {
       onPreviewUpdateCfg?.(nextCfg);
-      onToast('Preview mode: Site settings applied locally. Sign in as Owner to publish to Firebase.');
+      onToast(
+        previewMode
+          ? 'Preview mode: Site settings applied locally. Sign in as Owner to publish to Firebase.'
+          : `Owner session: Settings updated locally. Enable Email/Password auth in Firebase Console for ${ADMIN_EMAIL} to persist live.`
+      );
       return;
     }
     try {
@@ -386,8 +393,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   };
 
   const toggleMyTask = async (task: StaffTask) => {
-    if (previewMode) {
-      onToast('Preview mode: Task status toggled locally.');
+    if (safeWriteMode) {
+      onToast('Owner standby mode: Task status toggled locally.');
       return;
     }
     try {
@@ -562,7 +569,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </span>
                 <p className="text-slate-600 dark:text-slate-300 mt-0.5">
                   {user?.email
-                    ? 'Inspecting sample operations data. Sign in with the authorized Owner Google account to publish changes live.'
+                    ? 'Inspecting sample operations data. Sign in with the authorized Owner account to publish changes live.'
                     : 'Explore the Bento dashboard, collapsible glass sidebar, and live balance line chart before publishing.'}
                 </p>
               </div>
@@ -577,6 +584,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 {user?.email ? 'Switch to Owner Account' : 'Sign In as Owner'}
               </button>
             )}
+          </div>
+        )}
+
+        {!previewMode && effectiveAdmin && !cloudSyncActive && (
+          <div className="vrs-glass rounded-2xl border-[#D4AF37]/45 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 vrs-accent-gold shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold text-[#11141B] dark:text-white block">
+                  Owner Workspace Unlocked ({ADMIN_EMAIL})
+                </span>
+                <p className="text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                  Full administrative access is open without Google popups. To enable live Cloud Firestore reads and writes with your Admin Password, enable the Email/Password sign-in provider in Firebase Authentication for {ADMIN_EMAIL} (marked verified) with your master password.
+                </p>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1204,7 +1227,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 user={user}
                 enrollments={filteredEnrollments}
                 students={filteredStudents}
-                previewMode={previewMode}
+                previewMode={safeWriteMode}
                 onToast={onToast}
                 onPreviewReceipt={setReceiptPreview}
               />
@@ -1214,7 +1237,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <AdminCertsPanel
                 cfg={cfg}
                 students={filteredStudents}
-                previewMode={previewMode}
+                previewMode={safeWriteMode}
                 onSaveCertCfg={saveCertCfg}
                 onToast={onToast}
               />
@@ -1227,7 +1250,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 requests={filteredManagedRequests}
                 portfolios={filteredManagedPortfolios}
                 usdtOrders={filteredUsdtOrders}
-                previewMode={previewMode}
+                previewMode={safeWriteMode}
                 onToast={onToast}
                 onPreviewReceipt={setReceiptPreview}
               />
@@ -1240,7 +1263,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 requests={filteredManagedRequests}
                 portfolios={filteredManagedPortfolios}
                 usdtOrders={filteredUsdtOrders}
-                previewMode={previewMode}
+                previewMode={safeWriteMode}
                 onToast={onToast}
                 onPreviewReceipt={setReceiptPreview}
                 onOpenSettingsPayments={
@@ -1283,7 +1306,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 staffMembers={staffMembers}
                 staffAccounts={staffAccounts}
                 staffTasks={staffTasks}
-                previewMode={previewMode}
+                previewMode={safeWriteMode}
                 onSaveHeroCopy={saveHeroCopy}
                 onToast={onToast}
               />
