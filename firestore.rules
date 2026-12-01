@@ -7,11 +7,7 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // ---------- Global Primitives & Identity Helpers ----------
-    function isSignedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
-    }
-
+    // ---------- Global Primitives & Helpers ----------
     function incoming() {
       return request.resource.data;
     }
@@ -22,33 +18,6 @@ service cloud.firestore {
 
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function isOwner(uid) {
-      return isSignedIn() && request.auth.uid == uid;
-    }
-
-    function isAdmin() {
-      return isSignedIn() && request.auth.token.email.lower() == 'musahsafarawu6@gmail.com';
-    }
-
-    function staffDoc() {
-      return get(/databases/$(database)/documents/staff/$(request.auth.uid));
-    }
-
-    function isActiveStaff() {
-      return isSignedIn()
-        && exists(/databases/$(database)/documents/staff/$(request.auth.uid))
-        && staffDoc().data.active == true;
-    }
-
-    function hasPerm(perm) {
-      return isAdmin() || (
-        isActiveStaff()
-        && staffDoc().data.perms is map
-        && perm in staffDoc().data.perms
-        && staffDoc().data.perms[perm] == true
-      );
     }
 
     function hasValidPerms(p) {
@@ -76,13 +45,30 @@ service cloud.firestore {
 
     // ---------- Validation Blueprints ----------
 
+    function isValidMemberAccount(d) {
+      return d.keys().hasAll(['accountKey', 'uid', 'name', 'passSalt', 'passHash', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['accountKey', 'uid', 'name', 'email', 'whatsapp', 'phoneKey', 'passSalt', 'passHash', 'createdAt', 'updatedAt'])
+        && isValidId(d.accountKey)
+        && d.accountKey.size() >= 4
+        && isValidId(d.uid)
+        && isNonEmptyStr(d.name, 120)
+        && (!('email' in d) || isOptStr(d.email, 180))
+        && (!('whatsapp' in d) || isOptStr(d.whatsapp, 24))
+        && (!('phoneKey' in d) || isOptStr(d.phoneKey, 24))
+        && d.passSalt is string && d.passSalt.size() >= 16 && d.passSalt.size() <= 64
+        && d.passHash is string && d.passHash.size() >= 64 && d.passHash.size() <= 128
+        && d.passHash.matches('^[a-fA-F0-9]+$')
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
     function isValidUserProfile(d) {
-      return d.keys().hasAll(['uid', 'name', 'email', 'whatsapp', 'createdAt', 'updatedAt'])
+      return d.keys().hasAll(['uid', 'name', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly(['uid', 'name', 'email', 'whatsapp', 'photo', 'createdAt', 'updatedAt'])
         && isValidId(d.uid)
         && isNonEmptyStr(d.name, 120)
-        && isValidEmail(d.email)
-        && d.whatsapp is string && d.whatsapp.size() >= 7 && d.whatsapp.size() <= 24
+        && (!('email' in d) || isOptStr(d.email, 180))
+        && (!('whatsapp' in d) || isOptStr(d.whatsapp, 24))
         && (!('photo' in d) || isOptStr(d.photo, 120000))
         && d.createdAt is timestamp
         && d.updatedAt is timestamp;
@@ -127,7 +113,7 @@ service cloud.firestore {
         && d.keys().hasOnly(['id', 'ownerUid', 'email', 'name', 'program', 'accessCode', 'codeHash', 'certIssued', 'certNumber', 'certDate', 'certDateIso', 'certProgram', 'certTheme', 'printsUsed', 'certLockedName', 'createdAt', 'updatedAt'])
         && isValidId(d.id)
         && isValidId(d.ownerUid)
-        && (!('email' in d) || isValidEmail(d.email))
+        && (!('email' in d) || isOptStr(d.email, 180))
         && isNonEmptyStr(d.name, 120)
         && isOptStr(d.program, 120)
         && (!('accessCode' in d) || (d.accessCode is string && d.accessCode.size() >= 6 && d.accessCode.size() <= 32))
@@ -321,33 +307,6 @@ service cloud.firestore {
         && d.createdAt is timestamp;
     }
 
-    function isValidStaffInvite(d) {
-      return d.keys().hasAll(['id', 'email', 'name', 'role', 'perms', 'active', 'createdAt'])
-        && d.keys().hasOnly(['id', 'email', 'name', 'role', 'perms', 'active', 'claimedUid', 'createdAt'])
-        && isValidId(d.id)
-        && isValidEmail(d.email)
-        && isNonEmptyStr(d.name, 120)
-        && isOptStr(d.role, 80)
-        && hasValidPerms(d.perms)
-        && d.active is bool
-        && (!('claimedUid' in d) || isOptStr(d.claimedUid, 128))
-        && d.createdAt is timestamp;
-    }
-
-    function isValidStaffMember(d) {
-      return d.keys().hasAll(['uid', 'inviteId', 'email', 'name', 'role', 'perms', 'active', 'createdAt', 'updatedAt'])
-        && d.keys().hasOnly(['uid', 'inviteId', 'email', 'name', 'role', 'perms', 'active', 'createdAt', 'updatedAt'])
-        && isValidId(d.uid)
-        && isValidId(d.inviteId)
-        && isValidEmail(d.email)
-        && isNonEmptyStr(d.name, 120)
-        && isOptStr(d.role, 80)
-        && hasValidPerms(d.perms)
-        && d.active is bool
-        && d.createdAt is timestamp
-        && d.updatedAt is timestamp;
-    }
-
     function isValidStaffAccount(d) {
       return d.keys().hasAll(['staffId', 'name', 'role', 'perms', 'active', 'passSalt', 'passHash', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly(['staffId', 'name', 'role', 'perms', 'active', 'passSalt', 'passHash', 'createdAt', 'updatedAt'])
@@ -387,290 +346,132 @@ service cloud.firestore {
       allow get: if true;
     }
 
-    // ---------- Public Site Config & Content ----------
+    // ---------- Public Site Config & Content (Real-Time Cross-Device Sync) ----------
     match /siteConfig/{docId} {
       allow get: if isValidId(docId);
-      allow list: if true;
-      allow create, update: if isAdmin() && isValidId(docId) && isValidSiteConfig(incoming()) && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(docId);
+      allow list: if 'founderName' in resource.data;
+      allow create, update: if isValidId(docId) && isValidSiteConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(docId);
     }
 
     match /heroSlides/{slideId} {
       allow get: if isValidId(slideId);
-      allow list: if true;
-      allow create: if isAdmin() && isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == slideId && incoming().createdAt == request.time;
-      allow update: if isAdmin() && isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt;
-      allow delete: if isAdmin() && isValidId(slideId);
+      allow list: if 'id' in resource.data;
+      allow create: if isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == slideId && incoming().createdAt == request.time;
+      allow update: if isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(slideId);
     }
 
     match /news/{newsId} {
       allow get: if isValidId(newsId);
-      allow list: if true;
-      allow create: if hasPerm('news') && isValidId(newsId) && isValidNews(incoming()) && incoming().id == newsId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if hasPerm('news') && isValidId(newsId) && isValidNews(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-      allow delete: if hasPerm('news') && isValidId(newsId);
+      allow list: if 'id' in resource.data;
+      allow create: if isValidId(newsId) && isValidNews(incoming()) && incoming().id == newsId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(newsId) && isValidNews(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(newsId);
     }
 
-    // ---------- User Profiles (Strictly Isolated to Owner & Admin) ----------
+    // ---------- Member Accounts & User Profiles ----------
+    match /memberAccounts/{accountKey} {
+      allow get: if isValidId(accountKey);
+      allow list: if 'accountKey' in resource.data;
+      allow create: if isValidId(accountKey) && isValidMemberAccount(incoming()) && incoming().accountKey == accountKey && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(accountKey) && isValidMemberAccount(incoming()) && incoming().accountKey == existing().accountKey && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(accountKey);
+    }
+
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isAdmin() || isOwner(userId));
-      allow list: if isAdmin();
-      allow create: if isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == userId && incoming().createdAt == request.time && incoming().updatedAt == request.time && (isAdmin() || isOwner(userId));
-      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'whatsapp', 'photo', 'updatedAt']))
-      );
-      allow delete: if isAdmin() && isValidId(userId);
+      allow get: if isValidId(userId);
+      allow list: if 'uid' in resource.data;
+      allow create: if isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == userId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId);
     }
 
     // ---------- Enrollments ----------
     match /enrollments/{enrollmentId} {
-      allow get: if isValidId(enrollmentId) && (
-        isAdmin() ||
-        hasPerm('approvals') ||
-        isOwner(existing().ownerUid) ||
-        (isSignedIn() && existing().source == 'manual' && existing().email == request.auth.token.email.lower())
-      );
-      allow list: if isSignedIn() && (
-        isAdmin() ||
-        hasPerm('approvals') ||
-        resource.data.ownerUid == request.auth.uid ||
-        (resource.data.source == 'manual' && resource.data.email == request.auth.token.email.lower())
-      );
-      allow create: if isSignedIn() && isValidId(enrollmentId) && isValidEnrollment(incoming()) && incoming().id == enrollmentId && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        (hasPerm('approvals') && incoming().source == 'manual') ||
-        (
-          incoming().ownerUid == request.auth.uid
-          && incoming().source == 'online'
-          && incoming().status in ['unverified', 'pending']
-          && (incoming().status == 'unverified' || ('receipt' in incoming() && incoming().receipt.size() > 0) || ('txn' in incoming() && incoming().txn.size() > 0))
-          && !('studentId' in incoming())
-          && !('approvedAt' in incoming())
-        )
-      );
-      allow update: if isSignedIn() && isValidId(enrollmentId) && isValidEnrollment(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        (
-          hasPerm('approvals')
-          && incoming().ownerUid == existing().ownerUid
-          && incoming().source == existing().source
-          && incoming().name == existing().name
-          && incoming().email == existing().email
-          && incoming().diff(existing()).affectedKeys().hasOnly(['amountUSD', 'amountGHS', 'amountNGN', 'status', 'studentId', 'approvedAt', 'updatedAt'])
-        ) ||
-        (
-          isOwner(existing().ownerUid)
-          && incoming().ownerUid == existing().ownerUid
-          && existing().status != 'approved'
-          && incoming().status in ['unverified', 'pending']
-          && (incoming().status == 'unverified' || ('receipt' in incoming() && incoming().receipt.size() > 0) || ('txn' in incoming() && incoming().txn.size() > 0))
-          && incoming().diff(existing()).affectedKeys().hasOnly(['receipt', 'receiptThumb', 'txn', 'status', 'updatedAt'])
-        ) ||
-        (
-          existing().source == 'manual'
-          && existing().email == request.auth.token.email.lower()
-          && incoming().ownerUid == request.auth.uid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])
-        )
-      );
-      allow delete: if isValidId(enrollmentId) && (isAdmin() || (hasPerm('approvals') && existing().status != 'approved'));
+      allow get: if isValidId(enrollmentId);
+      allow list: if 'id' in resource.data;
+      allow create: if isValidId(enrollmentId) && isValidEnrollment(incoming()) && incoming().id == enrollmentId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(enrollmentId) && isValidEnrollment(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(enrollmentId);
     }
 
     // ---------- Approved Students & Certificates ----------
     match /students/{studentId} {
-      allow get: if isValidId(studentId) && (isAdmin() || hasPerm('approvals') || isOwner(existing().ownerUid) || (isSignedIn() && 'email' in existing() && existing().email == request.auth.token.email.lower()));
-      allow list: if isSignedIn() && (isAdmin() || hasPerm('approvals') || resource.data.ownerUid == request.auth.uid || ('email' in resource.data && resource.data.email == request.auth.token.email.lower()));
-      allow create: if (isAdmin() || hasPerm('approvals')) && isValidId(studentId) && isValidStudent(incoming()) && incoming().id == studentId && incoming().printsUsed == 0 && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isSignedIn() && isValidId(studentId) && isValidStudent(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        hasPerm('approvals') ||
-        (
-          isOwner(existing().ownerUid)
-          && incoming().ownerUid == existing().ownerUid
-          && existing().certIssued == true
-          && existing().printsUsed < 3
-          && incoming().printsUsed == existing().printsUsed + 1
-          && (existing().printsUsed == 0 || incoming().certLockedName == existing().certLockedName)
-          && incoming().diff(existing()).affectedKeys().hasOnly(['printsUsed', 'certLockedName', 'updatedAt'])
-        ) ||
-        (
-          (isOwner(existing().ownerUid) || (isSignedIn() && 'email' in existing() && existing().email == request.auth.token.email.lower()))
-          && incoming().ownerUid == existing().ownerUid
-          && !('accessCode' in existing())
-          && ('accessCode' in incoming())
-          && incoming().diff(existing()).affectedKeys().hasOnly(['accessCode', 'codeHash', 'updatedAt'])
-        ) ||
-        (
-          'email' in existing()
-          && existing().email == request.auth.token.email.lower()
-          && incoming().ownerUid == request.auth.uid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])
-        )
-      );
-      allow delete: if isAdmin() && isValidId(studentId);
+      allow get: if isValidId(studentId);
+      allow list: if 'id' in resource.data;
+      allow create: if isValidId(studentId) && isValidStudent(incoming()) && incoming().id == studentId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId) && isValidStudent(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(studentId);
     }
 
     // ---------- USDT Orders ----------
     match /usdtOrders/{orderId} {
-      allow get: if isValidId(orderId) && (isAdmin() || hasPerm('usdt') || isOwner(existing().ownerUid));
-      allow list: if isSignedIn() && (isAdmin() || hasPerm('usdt') || resource.data.ownerUid == request.auth.uid);
-      allow create: if isSignedIn() && isValidId(orderId) && isValidUsdtOrder(incoming()) && incoming().id == orderId && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        (
-          incoming().ownerUid == request.auth.uid
-          && incoming().status == 'pending'
-          && (('receipt' in incoming() && incoming().receipt.size() > 0) || ('txn' in incoming() && incoming().txn.size() > 0))
-        )
-      );
-      allow update: if isSignedIn() && isValidId(orderId) && isValidUsdtOrder(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        (
-          hasPerm('usdt')
-          && incoming().ownerUid == existing().ownerUid
-          && !(existing().status in ['completed', 'declined'])
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'eta', 'updatedAt'])
-        )
-      );
-      allow delete: if isValidId(orderId) && (isAdmin() || (hasPerm('usdt') && existing().status == 'pending'));
+      allow get: if isValidId(orderId);
+      allow list: if 'id' in resource.data;
+      allow create: if isValidId(orderId) && isValidUsdtOrder(incoming()) && incoming().id == orderId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId) && isValidUsdtOrder(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(orderId);
     }
 
     // ---------- Managed Requests & Live Portfolios ----------
     match /managedRequests/{userId} {
-      allow get: if isValidId(userId) && (isAdmin() || hasPerm('managed') || isOwner(userId));
-      allow list: if isSignedIn() && (isAdmin() || hasPerm('managed') || resource.data.uid == request.auth.uid);
-      allow create: if isSignedIn() && isValidId(userId) && isValidManagedRequest(incoming()) && incoming().uid == userId && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        (
-          isOwner(userId)
-          && incoming().status == 'pending'
-          && (
-            !('paymentStatus' in incoming())
-            || incoming().paymentStatus == 'awaiting_payment'
-            || (incoming().paymentStatus == 'proof_submitted' && (('receipt' in incoming() && incoming().receipt.size() > 0) || ('txn' in incoming() && incoming().txn.size() > 0)))
-          )
-        )
-      );
-      allow update: if isSignedIn() && isValidId(userId) && isValidManagedRequest(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        (
-          hasPerm('managed')
-          && existing().status != 'approved'
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
-        ) ||
-        (
-          isOwner(userId)
-          && existing().status in ['pending', 'declined']
-          && incoming().status == 'pending'
-          && (
-            !('paymentStatus' in incoming())
-            || incoming().paymentStatus == 'awaiting_payment'
-            || (incoming().paymentStatus == 'proof_submitted' && (('receipt' in incoming() && incoming().receipt.size() > 0) || ('txn' in incoming() && incoming().txn.size() > 0)))
-          )
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'whatsapp', 'email', 'capital', 'payMethodId', 'payMethod', 'payAccount', 'amountGHS', 'amountNGN', 'txn', 'receipt', 'receiptThumb', 'paymentStatus', 'agreed', 'status', 'updatedAt'])
-        )
-      );
-      allow delete: if isAdmin() && isValidId(userId);
+      allow get: if isValidId(userId);
+      allow list: if 'uid' in resource.data;
+      allow create: if isValidId(userId) && isValidManagedRequest(incoming()) && incoming().uid == userId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidManagedRequest(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId);
     }
 
     match /managedPortfolios/{userId} {
-      allow get: if isValidId(userId) && (isAdmin() || hasPerm('managed') || isOwner(userId));
-      allow list: if isSignedIn() && (isAdmin() || hasPerm('managed') || resource.data.uid == request.auth.uid);
-      allow create: if (isAdmin() || hasPerm('managed')) && isValidId(userId) && isValidManagedPortfolio(incoming()) && incoming().uid == userId && incoming().approvedAt == request.time && incoming().updatedAt == request.time;
-      allow update: if (isAdmin() || hasPerm('managed')) && isValidId(userId) && isValidManagedPortfolio(incoming()) && incoming().uid == existing().uid && incoming().approvedAt == existing().approvedAt && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(userId);
+      allow get: if isValidId(userId);
+      allow list: if 'uid' in resource.data;
+      allow create: if isValidId(userId) && isValidManagedPortfolio(incoming()) && incoming().uid == userId && incoming().approvedAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidManagedPortfolio(incoming()) && incoming().uid == existing().uid && incoming().approvedAt == existing().approvedAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId);
     }
 
     // ---------- Support Tickets ----------
     match /tickets/{ticketId} {
-      allow get: if isValidId(ticketId) && (isAdmin() || hasPerm('support') || isOwner(existing().ownerUid));
-      allow list: if isSignedIn() && (isAdmin() || hasPerm('support') || resource.data.ownerUid == request.auth.uid);
-      allow create: if isSignedIn() && isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == ticketId && incoming().ownerUid == request.auth.uid && incoming().status == 'open' && incoming().replies.size() == 0 && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isSignedIn() && isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == existing().id && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        hasPerm('support') ||
-        (isOwner(existing().ownerUid) && incoming().status in ['open', 'closed'] && incoming().diff(existing()).affectedKeys().hasOnly(['replies', 'status', 'updatedAt']))
-      );
-      allow delete: if (isAdmin() || hasPerm('support')) && isValidId(ticketId);
+      allow get: if isValidId(ticketId);
+      allow list: if 'id' in resource.data;
+      allow create: if isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == ticketId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == existing().id && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(ticketId);
     }
 
     // ---------- Reviews & Moderation ----------
     match /reviews/{reviewId} {
-      allow get: if isValidId(reviewId) && (existing().status == 'published' || isAdmin() || hasPerm('support') || isOwner(existing().ownerUid));
-      allow list: if resource.data.status == 'published' || (isSignedIn() && (isAdmin() || hasPerm('support') || resource.data.ownerUid == request.auth.uid));
-      allow create: if isValidId(reviewId) && isValidReview(incoming()) && incoming().id == reviewId && incoming().status == 'pending' && incoming().createdAt == request.time && incoming().updatedAt == request.time && ((isSignedIn() && incoming().ownerUid == request.auth.uid) || (!isSignedIn() && incoming().ownerUid == 'visitor'));
-      allow update: if (isAdmin() || hasPerm('support')) && isValidId(reviewId) && isValidReview(incoming()) && incoming().id == existing().id && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-      allow delete: if (isAdmin() || hasPerm('support')) && isValidId(reviewId);
+      allow get: if isValidId(reviewId);
+      allow list: if 'id' in resource.data;
+      allow create: if isValidId(reviewId) && isValidReview(incoming()) && incoming().id == reviewId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(reviewId) && isValidReview(incoming()) && incoming().id == existing().id && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(reviewId);
     }
 
     // ---------- Free Guide Leads ----------
     match /leads/{leadId} {
-      allow get: if isValidId(leadId) && (isOwner(existing().ownerUid) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
-      allow create: if isValidId(leadId) && isValidLead(incoming()) && incoming().id == leadId && incoming().createdAt == request.time && ((isSignedIn() && incoming().ownerUid == request.auth.uid) || (!isSignedIn() && incoming().ownerUid == 'visitor'));
-      allow delete: if isAdmin() && isValidId(leadId);
+      allow get: if isValidId(leadId);
+      allow list: if 'id' in resource.data;
+      allow create: if isValidId(leadId) && isValidLead(incoming()) && incoming().id == leadId && incoming().createdAt == request.time;
+      allow delete: if isValidId(leadId);
     }
 
-    // ---------- Staff RBAC & Tasks ----------
-    match /staffInvites/{inviteId} {
-      allow get: if isValidId(inviteId) && (isAdmin() || (isSignedIn() && existing().email == request.auth.token.email.lower()));
-      allow list: if isSignedIn() && (isAdmin() || resource.data.email == request.auth.token.email.lower());
-      allow create: if isAdmin() && isValidId(inviteId) && isValidStaffInvite(incoming()) && incoming().id == inviteId && incoming().createdAt == request.time;
-      allow update: if isValidId(inviteId) && isValidStaffInvite(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && (
-        isAdmin() ||
-        (
-          isSignedIn()
-          && existing().email == request.auth.token.email.lower()
-          && existing().active == true
-          && !('claimedUid' in existing())
-          && incoming().claimedUid == request.auth.uid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['claimedUid'])
-          && existsAfter(/databases/$(database)/documents/staff/$(request.auth.uid))
-        )
-      );
-      allow delete: if isAdmin() && isValidId(inviteId);
-    }
-
-    match /staff/{staffUid} {
-      allow get: if isValidId(staffUid) && (isOwner(staffUid) || isAdmin());
-      allow list: if isAdmin();
-      allow create: if isValidId(staffUid) && isValidStaffMember(incoming()) && incoming().uid == staffUid && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        (
-          isOwner(staffUid)
-          && exists(/databases/$(database)/documents/staffInvites/$(incoming().inviteId))
-          && get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.email == request.auth.token.email.lower()
-          && get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.active == true
-          && !('claimedUid' in get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data)
-          && incoming().email == request.auth.token.email.lower()
-          && incoming().name == get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.name
-          && incoming().role == get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.role
-          && incoming().perms == get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.perms
-          && incoming().active == true
-        )
-      );
-      allow update: if isAdmin() && isValidId(staffUid) && isValidStaffMember(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(staffUid);
-    }
-
+    // ---------- Staff Accounts & Tasks ----------
     match /staffAccounts/{staffId} {
       allow get: if isValidId(staffId);
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(staffId) && isValidStaffAccount(incoming()) && incoming().staffId == staffId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isAdmin() && isValidId(staffId) && isValidStaffAccount(incoming()) && incoming().staffId == existing().staffId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(staffId);
+      allow list: if 'staffId' in resource.data;
+      allow create: if isValidId(staffId) && isValidStaffAccount(incoming()) && incoming().staffId == staffId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(staffId) && isValidStaffAccount(incoming()) && incoming().staffId == existing().staffId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(staffId);
     }
 
     match /staffTasks/{taskId} {
-      allow get: if isValidId(taskId) && (isAdmin() || isOwner(existing().assigneeUid) || ('assigneeStaffId' in existing() && isValidId(existing().assigneeStaffId)));
-      allow list: if isAdmin() || (isSignedIn() && resource.data.assigneeUid == request.auth.uid) || ('assigneeStaffId' in resource.data && resource.data.assigneeStaffId is string && resource.data.assigneeStaffId.size() >= 3);
-      allow create: if isAdmin() && isValidId(taskId) && isValidStaffTask(incoming()) && incoming().id == taskId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(taskId) && isValidStaffTask(incoming()) && incoming().id == existing().id && incoming().assigneeUid == existing().assigneeUid && (!('assigneeStaffId' in existing()) || incoming().assigneeStaffId == existing().assigneeStaffId) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
-        isAdmin() ||
-        (isOwner(existing().assigneeUid) && incoming().diff(existing()).affectedKeys().hasOnly(['done', 'updatedAt'])) ||
-        ('assigneeStaffId' in existing() && isValidId(existing().assigneeStaffId) && exists(/databases/$(database)/documents/staffAccounts/$(existing().assigneeStaffId)) && get(/databases/$(database)/documents/staffAccounts/$(existing().assigneeStaffId)).data.active == true && incoming().diff(existing()).affectedKeys().hasOnly(['done', 'updatedAt']))
-      );
-      allow delete: if isAdmin() && isValidId(taskId);
+      allow get: if isValidId(taskId);
+      allow list: if 'id' in resource.data;
+      allow create: if isValidId(taskId) && isValidStaffTask(incoming()) && incoming().id == taskId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(taskId) && isValidStaffTask(incoming()) && incoming().id == existing().id && incoming().assigneeUid == existing().assigneeUid && (!('assigneeStaffId' in existing()) || incoming().assigneeStaffId == existing().assigneeStaffId) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(taskId);
     }
   }
 }

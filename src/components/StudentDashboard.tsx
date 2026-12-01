@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import {
   ArrowLeft,
@@ -35,6 +34,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   AppRoute,
+  AppUser,
   Enrollment,
   ManagedPortfolio,
   ManagedRequest,
@@ -72,7 +72,7 @@ import { ReceiptUploader } from './ReceiptUploader';
 
 interface StudentDashboardProps {
   cfg: SiteConfig;
-  user: User | null;
+  user: AppUser | null;
   profile: UserProfile | null;
   enrollments: Enrollment[];
   students: StudentRecord[];
@@ -247,7 +247,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   // One-time accessCode backfill for prior paid/approved students missing plaintext accessCode
   useEffect(() => {
-    if (!user?.emailVerified || students.length === 0) return;
+    if (!user || students.length === 0) return;
     students.forEach((st) => {
       if (st.accessCode || backfilledStudentIdsRef.current.has(st.id)) return;
       backfilledStudentIdsRef.current.add(st.id);
@@ -266,7 +266,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         }
       })();
     });
-  }, [user?.emailVerified, students]);
+  }, [user, students]);
 
   // Load saved curriculum module progress
   useEffect(() => {
@@ -627,7 +627,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   }, [allTransactions, txType, txStatus, txSearch]);
 
   // Protection Layer 1: Require Authenticated User
-  if (!user || !user.emailVerified) {
+  if (!user) {
     return (
       <section className={isModal ? 'p-4 sm:p-6' : 'py-14 sm:py-20'}>
         <div className={isModal ? 'max-w-lg mx-auto' : 'max-w-lg mx-auto px-4 sm:px-6'}>
@@ -679,7 +679,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 className="vrs-btn-primary flex-1 h-11 px-5 text-sm"
               >
                 <LogIn className="w-4 h-4" />
-                Sign In with Google
+                Sign In / Create Account
               </button>
               <button
                 type="button"
@@ -1049,7 +1049,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               </h1>
 
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-400 font-mono-num">
-                <span className="truncate">{user.email}</span>
+                <span className="truncate">{user.email || user.phone || user.studentId || 'VRSTRADE Member'}</span>
                 {isPaidStudent && displayStudentId && (
                   <span className="text-[#047857] dark:text-[#22E6B8] font-bold">
                     · Student ID: {displayStudentId}

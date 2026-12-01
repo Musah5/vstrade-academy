@@ -2,6 +2,27 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type FirestoreTimestamp = Timestamp | { seconds: number; nanoseconds: number } | Date | null | undefined;
 
+export interface AppUser {
+  uid: string;
+  email: string;
+  phone?: string;
+  displayName: string;
+  studentId?: string;
+}
+
+export interface MemberAccount {
+  accountKey: string;
+  uid: string;
+  name: string;
+  email?: string;
+  whatsapp?: string;
+  phoneKey?: string;
+  passSalt: string;
+  passHash: string;
+  createdAt?: FirestoreTimestamp;
+  updatedAt?: FirestoreTimestamp;
+}
+
 export interface UserProfile {
   uid: string;
   name: string;

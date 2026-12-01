@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { MessageSquarePlus, Pin, Star, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { NewsPost, Review, SiteConfig, StudentRecord } from '../types';
+import type { AppUser, NewsPost, Review, SiteConfig, StudentRecord } from '../types';
 import { fmtDate, makeId } from '../utils/format';
 import { compressImageToDataUrl } from '../utils/image';
 import { Reveal } from './Reveal';
@@ -12,7 +11,7 @@ interface ReviewsAndNewsSectionProps {
   cfg: SiteConfig;
   reviews: Review[];
   news: NewsPost[];
-  user: User | null;
+  user: AppUser | null;
   myStudents: StudentRecord[];
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
 }

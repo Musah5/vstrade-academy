@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
 import {
   Award,
   Briefcase,
@@ -10,7 +9,7 @@ import {
   Sun,
   User as UserIcon,
 } from 'lucide-react';
-import type { AppRoute } from '../types';
+import type { AppRoute, AppUser } from '../types';
 import { getInitials, useUserAvatar } from '../utils/avatar';
 import { KineticLogo } from './KineticLogo';
 
@@ -22,7 +21,7 @@ interface HeaderProps {
   onOpenPortal?: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
-  user: User | null;
+  user: AppUser | null;
   onSignIn: (mode?: 'signin' | 'create') => void;
   usdtEnabled: boolean;
 }

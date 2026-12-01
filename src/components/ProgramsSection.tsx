@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   AlertCircle,
@@ -23,6 +22,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   AppRoute,
+  AppUser,
   ManagedPortfolio,
   ManagedRequest,
   PaymentMethod,
@@ -67,11 +67,11 @@ function resolveManagedChannelTotal(
 
 interface ProgramsSectionProps {
   cfg: SiteConfig;
-  user: User | null;
+  user: AppUser | null;
   profile: UserProfile | null;
   myManagedReq: ManagedRequest | null;
   myPortfolio: ManagedPortfolio | null;
-  onSignIn: () => Promise<User | null>;
+  onSignIn: () => Promise<AppUser | null>;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   onSelectClass: (classId: string) => void;
   onNavigate: (route: AppRoute, sectionId?: string) => void;

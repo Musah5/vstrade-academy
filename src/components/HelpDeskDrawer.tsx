@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
-import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Phone, Send, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { SiteConfig, UserProfile } from '../types';
+import type { AppUser, SiteConfig, UserProfile } from '../types';
 import { buildWhatsAppLink, makeId } from '../utils/format';
 
 interface HelpDeskDrawerProps {
   cfg: SiteConfig;
-  user: User | null;
+  user: AppUser | null;
   profile: UserProfile | null;
   onSignIn: () => void;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;

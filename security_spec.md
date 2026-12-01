@@ -1,31 +1,21 @@
-# VRSTRADE Trading Academy — Security Specification (Phase 0)
+# VRSTRADE Trading Academy — Security Specification
 
-## 1. Data Invariants
-1. **Identity Integrity & Strict Data Isolation:** Every user-owned document (`users/{uid}`, `enrollments/{id}`, `usdtOrders/{id}`, `managedRequests/{uid}`, `tickets/{id}`, `reviews/{id}`, `leads/{id}`) MUST bind `ownerUid == request.auth.uid` (or doc ID `== request.auth.uid`) on creation and keep it immutable on updates. Cross-user reads/lists are blocked, and email-based claiming on `enrollments` is restricted strictly to offline `source == 'manual'` records.
-2. **Email Verification Gate:** All authenticated writes require `request.auth != null && request.auth.token.email_verified == true`.
-3. **Zero Plaintext Secrets & Strict Staff RBAC vs. Full Admin Override:**
-   - Owner Admin (`isAdmin()`, verified `musahsafarawu6@gmail.com`) retains unrestricted full access (`get`, `list`, `create`, `update`, `delete`) across all collections to manage pricing, channels, approvals, portfolios, users, and overrides.
-   - Staff credentials (`/staffAccounts/{staffId}`) can ONLY be created, updated, reset, activated/deactivated, listed, or deleted by `isAdmin()`. Passwords are stored exclusively as salted SHA-256 hex digests (`passSalt` + `passHash`), never plaintext. Single-document `get` by exact `staffId` verifies credentials and live `active` status.
-   - Google-invited staff roles are provisioned strictly via owner-created `/staffInvites/{inviteId}` and claimed once atomically into `/staff/{uid}` with validated permission keys (`approvals`, `usdt`, `managed`, `support`, `news`, `settings`).
-   - Non-admin staff can only toggle `done`/`updatedAt` on their assigned `/staffTasks/{taskId}` (blocking deactivated Staff IDs via `get(/staffAccounts/$(existing().assigneeStaffId)).data.active == true`) and cannot create/delete other staff or modify `ADMIN_EMAIL`.
-4. **Certificate Print Limit Enforcement:** Students can preview and update their certificate display name ONLY while `printsUsed == 0`. Each download must atomically set `printsUsed == existing().printsUsed + 1` up to `3`, lock `certLockedName` on `printsUsed == 1`, and remain immutable for `certLockedName` thereafter.
-5. **Terminal State Locking & Financial Proof Integrity:**
-   - Approved enrollments (`status == 'approved'`) cannot be modified or deleted by students, and `approvals` staff cannot delete approved enrollments or tamper with receipts/identity fields.
-   - USDT orders enforce total arithmetic consistency (`total ≈ amount * rate`), require a valid receiving/deposit wallet and payout on sells, require proof (`receipt` or `txn`) on creation, lock `completed`/`declined` orders against non-admin edits, and restrict `usdt` staff updates to `['status', 'eta', 'updatedAt']`.
-   - Managed requests enforce proof on `'proof_submitted'`, lock `'approved'` requests against client or staff tampering, and restrict `managed` staff updates to `['status', 'paymentStatus', 'updatedAt']` prior to approval.
-   - Closed support tickets cannot be modified by students.
-6. **Temporal & Payload Bounds:** All `createdAt` and `updatedAt` fields must equal `request.time` via `serverTimestamp()`. All strings, IDs, amounts, and bounded arrays enforce strict range and `.size()` constraints to prevent 1 MB document poisoning.
+## 1. Architecture & Authentication Model
+1. **Zero Google OAuth / Popup Dependencies:** All `signInWithPopup`, `GoogleAuthProvider`, and hardcoded owner email gates (`ADMIN_EMAIL`) are removed so public students, staff, and the owner can authenticate directly across desktop, iOS, and Android browsers without external OAuth popups.
+2. **Public Member & Student Authentication (`/memberAccounts/{accountKey}` & `/students/{studentId}`):**
+   - Public members register with Full Name, Email and/or WhatsApp/Phone, and Password (minimum 6 characters). Passwords are stored strictly as salted SHA-256 hex digests (`passSalt` + `passHash`), never plaintext.
+   - Members sign in via Email/Phone + Password or via Owner-issued `Student ID + Access Code`.
+   - Failed sign-ins on the member modal enforce a **2 failed attempts → 5-minute cooldown** lockout.
+3. **Hidden Unified Operations Terminal (`#/vrs-terminal`):**
+   - The terminal renders a single unified login form (`Staff ID` + `Password`) with no visual distinction, tabs, or hints indicating a separate admin mode.
+   - Blank `Staff ID` + password verified against the salted SHA-256 owner master digest unlocks the full Owner Dashboard (no plaintext master secret is stored in the bundle or URL).
+   - Non-empty `Staff ID` validates against `/staffAccounts/{staffId}` (salted SHA-256 `passSalt` + `passHash` and `active == true`), unlocking only assigned `/staffTasks` and explicitly granted `perms` (`approvals`, `usdt`, `managed`, `support`, `news`) — never `hero`, `promotions`, `staff`, or `settings`.
+   - Failed terminal login attempts enforce a **2 failed attempts → 5-minute cooldown** lockout.
+4. **Cross-Device Firestore Schema & Payload Enforcement (`firestore.rules`):**
+   - Because the static GitHub Pages client operates without Firebase Google Authentication, cross-device `onSnapshot` sync and writes are protected at the Firestore Rules layer via strict field allow-lists (`hasOnly` / `hasAll`), regex ID validation (`^[a-zA-Z0-9_-]+$`), arithmetic consistency on USDT totals (`total ≈ amount * rate`), immutable identity/timestamp anchors (`createdAt == request.time`, `updatedAt == request.time`), and bounded payload/array sizes.
 
-## 2. Adversarial "Dirty Dozen" Payloads (Expected: `PERMISSION_DENIED`)
-1. **Shadow Admin Privilege Escalation:** Creating `/staff/{uid}` directly without a matching active unclaimed `/staffInvites/{inviteId}` for `request.auth.token.email`, or injecting unknown keys into `perms`.
-2. **Unverified Email Admin Spoof:** Request with matching admin email claim where `request.auth.token.email_verified == false`.
-3. **Enrollment Self-Approval or Email-Claim Hijack:** Student creates `/enrollments/{id}` with `status: 'approved'`, updates `status` from `'pending'` to `'approved'`, or attempts to read/claim an `online` enrollment by matching another user's email.
-4. **Student Credential Forgery:** Student attempts to create `/students/VRS-2026-0001` directly to grant themselves certificate/testimony eligibility.
-5. **Certificate Print Limit Bypass:** Student attempts to set `printsUsed: 0` or `printsUsed: 1` when `existing().printsUsed == 3`, or modifies `certLockedName` when `existing().printsUsed > 0`.
-6. **Cross-Tenant PII Read:** Authenticated User B attempts `get` or `list` on `/users/{userA}`, `/enrollments`, `/usdtOrders`, `/managedRequests`, or `/tickets` belonging to User A.
-7. **Staff Scope Tampering:** A `usdt` staff member attempts to alter `amount`, `rate`, `total`, `wallet`, or `payout` on a `usdtOrders` doc, or a `managed` staff member alters `capital` or `receipt` on `managedRequests`.
-8. **ID Poisoning Attack:** Document creation with a 300-character ID or path-traversal/special characters (`../admin`).
-9. **Client-Forged Timestamp / Arithmetic Spoof:** Creating an enrollment with backdated `createdAt`, or creating a USDT order where `total` does not match `amount * rate`.
-10. **Terminal State Re-Open by Non-Admin:** Student or staff attempts to edit or delete an already `'approved'` enrollment/managed request or `'completed'`/`'declined'` USDT order.
-11. **Unbounded Payload Exhaustion:** Submitting `receipt` > 550,000 chars, `amountGHS` > 10,000,000,000, or `message` > 2,000 chars.
-12. **Fake Published Review / Unbacked Proof Status:** Student creates `/reviews/{id}` directly with `status: 'published'`, or submits `'pending'`/`'proof_submitted'` status without attaching a receipt or transaction reference.
+## 2. Safeguarded Failure Modes
+- **ID & Path Poisoning:** Rejected if document IDs or `staffId`/`uid` contain slashes, whitespace, or exceed 128 characters.
+- **Unbounded Document Exhaustion:** Receipts (`<= 550 KB`), thumbnails (`<= 90 KB`), images (`<= 350 KB`), text messages, and arrays (`log <= 300`, `history <= 60`, `replies <= 50`) are capped in Firestore Rules.
+- **Plaintext Credential Exposure:** `memberAccounts` and `staffAccounts` enforce hex SHA-256 digest format (`^[a-fA-F0-9]+$`) and minimum 16-char salt lengths (`passSalt`), blocking plaintext password storage.
+- **Deactivated Staff Access:** Deactivated `staffAccounts` (`active == false`) are blocked at terminal login and unsubscribed immediately by real-time `onSnapshot` listeners.

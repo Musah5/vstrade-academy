@@ -17,7 +17,6 @@ import {
   Power,
   Send,
   Share2,
-  Shield,
   Trash2,
   UserCheck,
 } from 'lucide-react';
@@ -123,18 +122,6 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
       setAcctStaffId(nextStaffId(staffAccounts.map((a) => a.staffId)));
     }
   }, [staffAccounts, acctIdEdited]);
-
-  // Staff Google Invite composer (legacy compatibility)
-  const [invName, setInvName] = useState('');
-  const [invEmail, setInvEmail] = useState('');
-  const [invRole, setInvRole] = useState('Operations Staff');
-  const [invPerms, setInvPerms] = useState<StaffPerms>({
-    approvals: false,
-    usdt: false,
-    managed: false,
-    support: false,
-    news: false,
-  });
 
   // Staff Task composer
   const [taskAssigneeKey, setTaskAssigneeKey] = useState('');
@@ -716,24 +703,14 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
 
   const sortedAccounts = [...staffAccounts].sort((a, b) => a.staffId.localeCompare(b.staffId));
   const activeAccounts = sortedAccounts.filter((a) => a.active);
-  const activeGoogleStaff = staffMembers.filter((m) => m.active);
 
-  const assigneeOptions = [
-    ...activeAccounts.map((a) => ({
-      key: `staff:${a.staffId}`,
-      label: `${a.name} · ${a.staffId} (${a.role || 'Staff'})`,
-      assigneeUid: a.staffId,
-      assigneeStaffId: a.staffId,
-      assigneeName: a.name,
-    })),
-    ...activeGoogleStaff.map((m) => ({
-      key: `google:${m.uid}`,
-      label: `${m.name} (${m.email})`,
-      assigneeUid: m.uid,
-      assigneeStaffId: undefined,
-      assigneeName: m.name,
-    })),
-  ];
+  const assigneeOptions = activeAccounts.map((a) => ({
+    key: `staff:${a.staffId}`,
+    label: `${a.name} · ${a.staffId} (${a.role || 'Staff'})`,
+    assigneeUid: a.staffId,
+    assigneeStaffId: a.staffId,
+    assigneeName: a.name,
+  }));
   const effectiveTaskAssigneeKey =
     assigneeOptions.find((o) => o.key === taskAssigneeKey)?.key || assigneeOptions[0]?.key || '';
 
@@ -876,34 +853,6 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
     }
   };
 
-  const createInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!invName.trim() || !invEmail.trim()) return;
-    if (previewMode) {
-      setInvName('');
-      setInvEmail('');
-      onToast('Preview mode: Staff invite simulated. Sign in as Owner to send real invites.');
-      return;
-    }
-    const id = makeId('INV');
-    try {
-      await setDoc(doc(db, 'staffInvites', id), {
-        id,
-        name: invName.trim(),
-        email: invEmail.trim().toLowerCase(),
-        role: invRole.trim() || 'Staff',
-        perms: invPerms,
-        active: true,
-        createdAt: serverTimestamp(),
-      });
-      setInvName('');
-      setInvEmail('');
-      onToast(`Invited ${invEmail.trim()}. They unlock their workspace upon Google Sign-In.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `staffInvites/${id}`);
-    }
-  };
-
   const assignTask = async (e: React.FormEvent) => {
     e.preventDefault();
     const targetOption = assigneeOptions.find((o) => o.key === effectiveTaskAssigneeKey);
@@ -1012,7 +961,7 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
               <KeyRound className="w-4 h-4 text-[#D4AF37]" /> Create Staff Credential
             </h3>
             <p className="text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-              Issue a Staff ID and password for staff sign-in on <code className="font-mono-num">Taahoomaa38@.</code>. Passwords are stored strictly as salted SHA-256 hashes and are never readable afterward.
+              Issue a Staff ID and password for staff sign-in on the VRS Terminal. Passwords are stored strictly as salted SHA-256 hashes and are never readable afterward.
             </p>
           </div>
 
@@ -1314,7 +1263,7 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
             )}
           </div>
 
-          {/* Assign Operational Task to Active Staff (Staff IDs + Google Staff) */}
+          {/* Assign Operational Task to Active Staff */}
           <form
             onSubmit={assignTask}
             className="rounded-xl border border-black/10 dark:border-white/10 bg-[#F3F5F8] dark:bg-[#11151B] p-5 space-y-3"
@@ -1507,103 +1456,6 @@ export const AdminOperationsPanel: React.FC<AdminOperationsPanelProps> = ({
               })}
             </div>
           </form>
-        </div>
-      </div>
-
-      {/* Row 2: Legacy Google-Invited Staff Compatibility */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2 border-t border-black/10 dark:border-white/10">
-        <form
-          onSubmit={createInvite}
-          className="lg:col-span-5 rounded-xl border border-black/10 dark:border-white/10 bg-[#F3F5F8] dark:bg-[#11151B] p-5 space-y-3"
-        >
-          <h3 className="font-display text-base font-bold flex items-center gap-2">
-            <Shield className="w-4 h-4 text-[#D4AF37]" /> Google-Invited Staff (Optional)
-          </h3>
-          <p className="text-slate-500">
-            Invite staff via verified Google email when they also need live access to Google-authenticated customer desks.
-          </p>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Staff Full Name</label>
-            <input
-              type="text"
-              placeholder="e.g. Ama Boateng"
-              value={invName}
-              onChange={(e) => setInvName(e.target.value)}
-              required
-              className="w-full h-9 px-3 rounded border border-black/15 dark:border-white/15 bg-[#E9ECF1] dark:bg-[#090B0E]"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Authorized Google Email</label>
-            <input
-              type="email"
-              placeholder="Must match their Google Sign-In email"
-              value={invEmail}
-              onChange={(e) => setInvEmail(e.target.value)}
-              required
-              className="w-full h-9 px-3 rounded border border-black/15 dark:border-white/15 bg-[#E9ECF1] dark:bg-[#090B0E]"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Role / Title</label>
-            <input
-              type="text"
-              placeholder="e.g. Operations Staff or USDT Cashier"
-              value={invRole}
-              onChange={(e) => setInvRole(e.target.value)}
-              className="w-full h-9 px-3 rounded border border-black/15 dark:border-white/15 bg-[#E9ECF1] dark:bg-[#090B0E]"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            {PERM_KEYS.map((perm) => (
-              <label key={perm} className="flex items-center gap-2 capitalize cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(invPerms[perm])}
-                  onChange={(e) => setInvPerms((p) => ({ ...p, [perm]: e.target.checked }))}
-                />
-                {perm} Desk
-              </label>
-            ))}
-          </div>
-          <button type="submit" className="vrs-btn-secondary w-full h-10 px-4 text-xs">
-            <Plus className="w-3.5 h-3.5" /> Send Google Staff Invite
-          </button>
-        </form>
-
-        <div className="lg:col-span-7 rounded-xl border border-black/10 dark:border-white/10 bg-[#F3F5F8] dark:bg-[#11151B] p-5 space-y-3">
-          <h3 className="font-display text-base font-bold">
-            Google Staff Invites &amp; Claimed Roles ({staffInvites.length})
-          </h3>
-          {staffInvites.length === 0 ? (
-            <p className="text-slate-500">No Google email invites issued.</p>
-          ) : (
-            staffInvites.map((inv) => (
-              <div
-                key={inv.id}
-                className="flex items-center justify-between border-b border-black/5 dark:border-white/5 pb-2.5"
-              >
-                <div>
-                  <span className="font-bold">{inv.name}</span> ({inv.role}) · {inv.email}
-                  <div className="text-[11px] text-slate-400">
-                    {inv.claimedUid ? 'Claimed & Active' : 'Pending first Google sign-in'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  aria-label={`Delete invite for ${inv.name}`}
-                  onClick={() =>
-                    previewMode
-                      ? onToast('Preview mode: Invite removed locally.')
-                      : void deleteDoc(doc(db, 'staffInvites', inv.id))
-                  }
-                  className="vrs-btn-danger w-8 h-8 !p-0 shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))
-          )}
         </div>
       </div>
     </div>

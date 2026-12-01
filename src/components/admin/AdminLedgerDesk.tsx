@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
-import type { User } from 'firebase/auth';
 import { deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { CheckCircle2, Download, Eye, MessageSquare, Plus, Search, Trash2, X } from 'lucide-react';
 import { AnimatedActionButton } from '../AnimatedActionButton';
 import { CopyButton } from '../CopyButton';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
-import type { Enrollment, SiteConfig, StudentRecord } from '../../types';
+import type { AppUser, Enrollment, SiteConfig, StudentRecord } from '../../types';
 import {
   buildWhatsAppLink,
   convFromUSD,
@@ -23,7 +22,7 @@ import {
 
 interface AdminLedgerDeskProps {
   cfg: SiteConfig;
-  user: User | null;
+  user: AppUser | null;
   enrollments: Enrollment[];
   students: StudentRecord[];
   previewMode?: boolean;
@@ -178,23 +177,24 @@ export const AdminLedgerDesk: React.FC<AdminLedgerDeskProps> = ({
     const enrId = makeId('MAN');
     const sid = nextStudentId(students.map((s) => s.id));
     const code = makeAccessCode(8);
-    if (previewMode || !user) {
+    if (previewMode) {
       setMintedSecret({ sid, code });
       setManualOpen(false);
       setMName('');
       setMEmail('');
       setMWa('');
-      onToast(`Preview mode: Simulated manual enrollment (${sid}). Sign in as Owner to save live.`);
+      onToast(`Preview mode: Simulated manual enrollment (${sid}).`);
       return;
     }
     setMSaving(true);
     const codeHash = await sha256Hex(code);
     const conv = convFromUSD(usd, cfg.rates);
+    const createdOwnerUid = user?.uid || 'admin-terminal';
 
     try {
       await setDoc(doc(db, 'students', sid), {
         id: sid,
-        ownerUid: user.uid,
+        ownerUid: createdOwnerUid,
         email: mEmail.trim().toLowerCase(),
         name: mName.trim(),
         program: cls.name,
@@ -208,7 +208,7 @@ export const AdminLedgerDesk: React.FC<AdminLedgerDeskProps> = ({
 
       await setDoc(doc(db, 'enrollments', enrId), {
         id: enrId,
-        ownerUid: user.uid,
+        ownerUid: createdOwnerUid,
         name: mName.trim(),
         email: mEmail.trim().toLowerCase(),
         whatsapp: mWa.trim(),
@@ -712,7 +712,7 @@ export const AdminLedgerDesk: React.FC<AdminLedgerDeskProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Student Google Email</label>
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Student Email</label>
               <input
                 type="email"
                 placeholder="e.g. student@gmail.com"

@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -29,16 +28,10 @@ import { SupportAndFaqSection } from './components/SupportAndFaqSection';
 import { TermsView } from './components/TermsView';
 import { UsdtDeskSection } from './components/UsdtDeskSection';
 import { BRAND_LOGO, DEFAULT_SITE_CONFIG } from './defaults';
-import {
-  ADMIN_EMAIL,
-  auth,
-  db,
-  handleFirestoreError,
-  isAdminEmail,
-  OperationType,
-} from './firebase';
+import { db, handleFirestoreError, OperationType } from './firebase';
 import type {
   AppRoute,
+  AppUser,
   Enrollment,
   HeroSlide,
   Lead,
@@ -48,8 +41,6 @@ import type {
   Review,
   SiteConfig,
   StaffAccount,
-  StaffInvite,
-  StaffMember,
   StaffTask,
   StudentRecord,
   SupportTicket,
@@ -59,8 +50,52 @@ import type {
 import { safeUrl, tsToMs } from './utils/format';
 import { computeEffectiveConfig, fetchLiveUsdtRates, type LiveFxSnapshot } from './utils/fx';
 
-const STAFF_PORTAL_SLUG = 'taahoomaa38@.';
-const STAFF_PORTAL_PATH = '/Taahoomaa38@.';
+const STAFF_PORTAL_SLUG = 'vrs-terminal';
+const STAFF_PORTAL_PATH = '/vrs-terminal';
+const MEMBER_SESSION_KEY = 'vrs_member_session_v1';
+
+function loadMemberSession(): AppUser | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(MEMBER_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AppUser>;
+    if (!parsed || typeof parsed.uid !== 'string' || !parsed.uid.trim()) return null;
+    return {
+      uid: parsed.uid,
+      email: typeof parsed.email === 'string' ? parsed.email : '',
+      ...(typeof parsed.phone === 'string' && parsed.phone ? { phone: parsed.phone } : {}),
+      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : 'VRSTRADE Member',
+      ...(typeof parsed.studentId === 'string' && parsed.studentId
+        ? { studentId: parsed.studentId }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveMemberSession(nextUser: AppUser | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!nextUser) {
+      window.localStorage.removeItem(MEMBER_SESSION_KEY);
+      return;
+    }
+    window.localStorage.setItem(
+      MEMBER_SESSION_KEY,
+      JSON.stringify({
+        uid: nextUser.uid,
+        email: nextUser.email || '',
+        ...(nextUser.phone ? { phone: nextUser.phone } : {}),
+        displayName: nextUser.displayName || 'VRSTRADE Member',
+        ...(nextUser.studentId ? { studentId: nextUser.studentId } : {}),
+      })
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function safeDecodeSegment(val: string): string {
   try {
@@ -139,9 +174,8 @@ export default function App() {
   }, []);
 
   // Auth & RBAC state
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AppUser | null>(() => loadMemberSession());
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [staffMember, setStaffMember] = useState<StaffMember | null>(null);
   const [adminMasterUnlocked, setAdminMasterUnlocked] = useState(false);
   const [staffSessionAccount, setStaffSessionAccount] = useState<StaffAccount | null>(null);
   const [staffSessionTasks, setStaffSessionTasks] = useState<StaffTask[]>([]);
@@ -152,11 +186,13 @@ export default function App() {
   const [news, setNews] = useState<NewsPost[]>([]);
   const [publishedReviews, setPublishedReviews] = useState<Review[]>([]);
 
-  // User-scoped or Staff-scoped Data
+  // User-scoped Data
   const [myEnrollments, setMyEnrollments] = useState<Enrollment[]>([]);
   const [claimedEnrollments, setClaimedEnrollments] = useState<Enrollment[]>([]);
+  const [studentIdEnrollments, setStudentIdEnrollments] = useState<Enrollment[]>([]);
   const [myStudents, setMyStudents] = useState<StudentRecord[]>([]);
   const [claimedStudents, setClaimedStudents] = useState<StudentRecord[]>([]);
+  const [directStudentRecord, setDirectStudentRecord] = useState<StudentRecord | null>(null);
   const [myUsdtOrders, setMyUsdtOrders] = useState<UsdtOrder[]>([]);
   const [myTickets, setMyTickets] = useState<SupportTicket[]>([]);
   const [myManagedReq, setMyManagedReq] = useState<ManagedRequest | null>(null);
@@ -171,24 +207,19 @@ export default function App() {
   const [allTickets, setAllTickets] = useState<SupportTicket[]>([]);
   const [allReviews, setAllReviews] = useState<Review[]>([]);
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
-  const [staffInvites, setStaffInvites] = useState<StaffInvite[]>([]);
-  const [staffMembers, setStaffMembers] = useState<StaffMember[]>([]);
   const [staffAccounts, setStaffAccounts] = useState<StaffAccount[]>([]);
   const [staffTasks, setStaffTasks] = useState<StaffTask[]>([]);
   const [liveFx, setLiveFx] = useState<LiveFxSnapshot | null>(null);
 
-  const isFirebaseOwner = Boolean(user?.emailVerified && isAdminEmail(user.email));
-  const isGoogleStaffOrAdmin = isFirebaseOwner || Boolean(staffMember?.active);
-
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
   const siteCfgLoadedRef = useRef(false);
-  const isFirebaseOwnerRef = useRef(isFirebaseOwner);
-  isFirebaseOwnerRef.current = isFirebaseOwner;
+  const adminMasterUnlockedRef = useRef(adminMasterUnlocked);
+  adminMasterUnlockedRef.current = adminMasterUnlocked;
   const lastDbCacheWriteRef = useRef<number>(0);
 
   const persistLiveRateToDb = useCallback(async (snap: LiveFxSnapshot, forceWrite = false) => {
-    if (!isFirebaseOwnerRef.current || !siteCfgLoadedRef.current) return;
+    if (!adminMasterUnlockedRef.current || !siteCfgLoadedRef.current) return;
     if (snap.source !== 'live') return;
     const latestCfg = cfgRef.current;
     if (latestCfg.rates.mode === 'manual') return;
@@ -259,7 +290,7 @@ export default function App() {
     return () => window.clearInterval(intervalId);
   }, [persistLiveRateToDb]);
 
-  // Support direct section hashes like #/programs or #/usdt and normalize #Taahoomaa38@.
+  // Support direct section hashes like #/programs or #/usdt and normalize #/vrs-terminal
   useEffect(() => {
     const syncSpecialRoutes = () => {
       if (typeof window !== 'undefined') {
@@ -390,9 +421,9 @@ export default function App() {
     open: boolean;
     mode: 'signin' | 'create';
   }>({ open: false, mode: 'signin' });
-  const authResolverRef = useRef<((u: User | null) => void) | null>(null);
+  const authResolverRef = useRef<((u: AppUser | null) => void) | null>(null);
 
-  const handleSignIn = useCallback((mode: 'signin' | 'create' = 'signin'): Promise<User | null> => {
+  const handleSignIn = useCallback((mode: 'signin' | 'create' = 'signin'): Promise<AppUser | null> => {
     setAuthModalState({ open: true, mode });
     return new Promise((resolve) => {
       if (authResolverRef.current) {
@@ -402,12 +433,16 @@ export default function App() {
     });
   }, []);
 
-  const handleCloseAuthModal = useCallback((authedUser: User | null) => {
+  const handleCloseAuthModal = useCallback((authedUser: AppUser | null) => {
     setAuthModalState((prev) => ({ ...prev, open: false }));
-    if (authedUser?.emailVerified && openPortalAfterSignInRef.current) {
-      openPortalAfterSignInRef.current = false;
-      setPortalModalOpen(true);
-    } else if (!authedUser) {
+    if (authedUser) {
+      saveMemberSession(authedUser);
+      setUser(authedUser);
+      if (openPortalAfterSignInRef.current) {
+        openPortalAfterSignInRef.current = false;
+        setPortalModalOpen(true);
+      }
+    } else {
       openPortalAfterSignInRef.current = false;
     }
     if (authResolverRef.current) {
@@ -418,7 +453,7 @@ export default function App() {
   }, []);
 
   const handleOpenPortal = useCallback(() => {
-    if (user && user.emailVerified) {
+    if (user) {
       setPortalModalOpen(true);
       return;
     }
@@ -437,28 +472,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [portalModalOpen]);
 
-  const handleSignOut = async () => {
-    await signOut(auth);
+  const handleSignOut = () => {
+    saveMemberSession(null);
+    setUser(null);
     setPortalModalOpen(false);
-    setAdminMasterUnlocked(false);
-    setStaffMember(null);
-    setStaffSessionAccount(null);
-    setStaffSessionTasks([]);
     setProfile(null);
-    if (route === 'admin' && !isAdminHost()) handleNavigate('home', 'top');
     showToast('Signed out.');
   };
-
-  // Auth listener
-  useEffect(() => {
-    return onAuthStateChanged(auth, (fbUser) => {
-      setUser(fbUser);
-      if (fbUser?.emailVerified && openPortalAfterSignInRef.current) {
-        openPortalAfterSignInRef.current = false;
-        setPortalModalOpen(true);
-      }
-    });
-  }, []);
 
   // Public Realtime Listeners
   useEffect(() => {
@@ -549,15 +569,16 @@ export default function App() {
     };
   }, []);
 
-  // Authenticated User & Claiming Listeners
+  // Authenticated Member & Student ID Listeners
   useEffect(() => {
-    if (!user || !user.emailVerified) {
+    if (!user) {
       setProfile(null);
-      setStaffMember(null);
       setMyEnrollments([]);
       setClaimedEnrollments([]);
+      setStudentIdEnrollments([]);
       setMyStudents([]);
       setClaimedStudents([]);
+      setDirectStudentRecord(null);
       setMyUsdtOrders([]);
       setMyTickets([]);
       setMyManagedReq(null);
@@ -571,46 +592,7 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.GET, `users/${user.uid}`)
     );
 
-    const unsubStaffSelf = onSnapshot(
-      doc(db, 'staff', user.uid),
-      (snap) => setStaffMember(snap.exists() ? (snap.data() as StaffMember) : null),
-      (err) => handleFirestoreError(err, OperationType.GET, `staff/${user.uid}`)
-    );
-
-    // Zero-trust staff invite claim if verified Google email matches an active invite
-    const userEmail = (user.email || '').toLowerCase();
-    const unsubInviteClaim = userEmail
-      ? onSnapshot(
-          query(collection(db, 'staffInvites'), where('email', '==', userEmail)),
-          async (snap) => {
-            for (const d of snap.docs) {
-              const inv = d.data() as StaffInvite;
-              if (inv.active && !inv.claimedUid) {
-                try {
-                  await setDoc(doc(db, 'staff', user.uid), {
-                    uid: user.uid,
-                    inviteId: inv.id,
-                    email: userEmail,
-                    name: inv.name,
-                    role: inv.role,
-                    perms: inv.perms,
-                    active: true,
-                    createdAt: serverTimestamp(),
-                    updatedAt: serverTimestamp(),
-                  });
-                  await updateDoc(doc(db, 'staffInvites', inv.id), {
-                    claimedUid: user.uid,
-                  });
-                  showToast('Staff workspace permissions activated.');
-                } catch (claimErr) {
-                  console.error('Staff invite claim error:', claimErr);
-                }
-              }
-            }
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'staffInvites')
-        )
-      : () => {};
+    const userEmail = (user.email || '').trim().toLowerCase();
 
     const unsubMyEnr = onSnapshot(
       query(collection(db, 'enrollments'), where('ownerUid', '==', user.uid)),
@@ -629,7 +611,7 @@ export default function App() {
             const list = snap.docs.map((d) => d.data() as Enrollment);
             setClaimedEnrollments(list);
             for (const enr of list) {
-              if (enr.ownerUid !== user.uid) {
+              if (enr.ownerUid !== user.uid && !user.studentId) {
                 void updateDoc(doc(db, 'enrollments', enr.id), {
                   ownerUid: user.uid,
                   updatedAt: serverTimestamp(),
@@ -641,13 +623,21 @@ export default function App() {
         )
       : () => {};
 
+    const unsubSidEnr = user.studentId
+      ? onSnapshot(
+          query(collection(db, 'enrollments'), where('studentId', '==', user.studentId)),
+          (snap) => setStudentIdEnrollments(snap.docs.map((d) => d.data() as Enrollment)),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'enrollments')
+        )
+      : () => {};
+
     const unsubMyStu = onSnapshot(
       query(collection(db, 'students'), where('ownerUid', '==', user.uid)),
       (snap) => setMyStudents(snap.docs.map((d) => d.data() as StudentRecord)),
       (err) => handleFirestoreError(err, OperationType.LIST, 'students')
     );
 
-    // Auto-claim manual offline student records matching verified email
+    // Auto-claim manual offline student records matching member email
     const unsubClaimStu = userEmail
       ? onSnapshot(
           query(collection(db, 'students'), where('email', '==', userEmail)),
@@ -655,7 +645,7 @@ export default function App() {
             const list = snap.docs.map((d) => d.data() as StudentRecord);
             setClaimedStudents(list);
             for (const st of list) {
-              if (st.ownerUid !== user.uid) {
+              if (st.ownerUid !== user.uid && !user.studentId) {
                 void updateDoc(doc(db, 'students', st.id), {
                   ownerUid: user.uid,
                   updatedAt: serverTimestamp(),
@@ -664,6 +654,14 @@ export default function App() {
             }
           },
           (err) => handleFirestoreError(err, OperationType.LIST, 'students')
+        )
+      : () => {};
+
+    const unsubDirectStu = user.studentId
+      ? onSnapshot(
+          doc(db, 'students', user.studentId),
+          (snap) => setDirectStudentRecord(snap.exists() ? (snap.data() as StudentRecord) : null),
+          (err) => handleFirestoreError(err, OperationType.GET, `students/${user.studentId}`)
         )
       : () => {};
 
@@ -701,22 +699,25 @@ export default function App() {
 
     return () => {
       unsubProfile();
-      unsubStaffSelf();
-      unsubInviteClaim();
       unsubMyEnr();
       unsubClaimEnr();
+      unsubSidEnr();
       unsubMyStu();
       unsubClaimStu();
+      unsubDirectStu();
       unsubUsdt();
       unsubTickets();
       unsubManagedReq();
       unsubPortfolio();
     };
-  }, [user, showToast]);
+  }, [user]);
 
-  // Admin & Staff Workspace Listeners
+  // Admin & Staff Workspace Live Firestore Listeners (Cross-Device Real-Time Sync)
   useEffect(() => {
-    if (!user || !user.emailVerified || !isGoogleStaffOrAdmin) {
+    const isOwner = adminMasterUnlocked;
+    const activeStaff = !isOwner && staffSessionAccount?.active ? staffSessionAccount : null;
+
+    if (!isOwner && !activeStaff) {
       setAllEnrollments([]);
       setAllStudents([]);
       setAllUsdtOrders([]);
@@ -725,18 +726,16 @@ export default function App() {
       setAllTickets([]);
       setAllReviews([]);
       setAllLeads([]);
-      setStaffInvites([]);
-      setStaffMembers([]);
       setStaffAccounts([]);
       setStaffTasks([]);
       return;
     }
 
     const unsubs: (() => void)[] = [];
-    const canApprovals = isFirebaseOwner || Boolean(staffMember?.perms?.approvals);
-    const canUsdt = isFirebaseOwner || Boolean(staffMember?.perms?.usdt);
-    const canManaged = isFirebaseOwner || Boolean(staffMember?.perms?.managed);
-    const canSupport = isFirebaseOwner || Boolean(staffMember?.perms?.support);
+    const canApprovals = isOwner || Boolean(activeStaff?.perms?.approvals);
+    const canUsdt = isOwner || Boolean(activeStaff?.perms?.usdt);
+    const canManaged = isOwner || Boolean(activeStaff?.perms?.managed);
+    const canSupport = isOwner || Boolean(activeStaff?.perms?.support);
 
     if (canApprovals) {
       unsubs.push(
@@ -819,22 +818,12 @@ export default function App() {
       );
     }
 
-    if (isFirebaseOwner) {
+    if (isOwner) {
       unsubs.push(
         onSnapshot(
           collection(db, 'leads'),
           (snap) => setAllLeads(snap.docs.map((d) => d.data() as Lead)),
           (err) => handleFirestoreError(err, OperationType.LIST, 'leads')
-        ),
-        onSnapshot(
-          collection(db, 'staffInvites'),
-          (snap) => setStaffInvites(snap.docs.map((d) => d.data() as StaffInvite)),
-          (err) => handleFirestoreError(err, OperationType.LIST, 'staffInvites')
-        ),
-        onSnapshot(
-          collection(db, 'staff'),
-          (snap) => setStaffMembers(snap.docs.map((d) => d.data() as StaffMember)),
-          (err) => handleFirestoreError(err, OperationType.LIST, 'staff')
         ),
         onSnapshot(
           collection(db, 'staffAccounts'),
@@ -847,20 +836,12 @@ export default function App() {
           (err) => handleFirestoreError(err, OperationType.LIST, 'staffTasks')
         )
       );
-    } else if (staffMember?.active) {
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'staffTasks'), where('assigneeUid', '==', user.uid)),
-          (snap) => setStaffTasks(snap.docs.map((d) => d.data() as StaffTask)),
-          (err) => handleFirestoreError(err, OperationType.LIST, 'staffTasks')
-        )
-      );
     }
 
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [user, isGoogleStaffOrAdmin, isFirebaseOwner, staffMember]);
+  }, [adminMasterUnlocked, staffSessionAccount]);
 
   // Live Staff ID Session & Assigned Tasks Listener (revokes access immediately on Owner deactivation)
   useEffect(() => {
@@ -911,11 +892,19 @@ export default function App() {
   }, [staffSessionAccount?.staffId, showToast]);
 
   const mergedMyEnrollments = Array.from(
-    new Map([...myEnrollments, ...claimedEnrollments].map((e) => [e.id, e])).values()
+    new Map(
+      [...myEnrollments, ...claimedEnrollments, ...studentIdEnrollments].map((e) => [e.id, e])
+    ).values()
   ).sort((a, b) => tsToMs(b.createdAt) - tsToMs(a.createdAt));
 
   const mergedMyStudents = Array.from(
-    new Map([...myStudents, ...claimedStudents].map((s) => [s.id, s])).values()
+    new Map(
+      [
+        ...myStudents,
+        ...claimedStudents,
+        ...(directStudentRecord ? [directStudentRecord] : []),
+      ].map((s) => [s.id, s])
+    ).values()
   );
 
   const { effectiveCfg } = computeEffectiveConfig(cfg, liveFx);
@@ -934,8 +923,6 @@ export default function App() {
     <AdminPortal
       user={user}
       isAdmin={isOwnerUnlocked}
-      cloudSyncActive={isFirebaseOwner}
-      staffMember={null}
       staffAccountSession={isOwnerUnlocked ? null : staffSessionAccount}
       previewMode={false}
       onLockPortal={lockPortalSession}
@@ -943,20 +930,18 @@ export default function App() {
       effectiveCfg={effectiveCfg}
       liveFx={liveFx}
       onRefreshLiveFx={() => refreshLiveRates(true)}
-      enrollments={isOwnerUnlocked ? allEnrollments : []}
-      students={isOwnerUnlocked ? allStudents : []}
-      usdtOrders={isOwnerUnlocked ? allUsdtOrders : []}
-      managedRequests={isOwnerUnlocked ? allManagedRequests : []}
-      managedPortfolios={isOwnerUnlocked ? allPortfolios : []}
-      tickets={isOwnerUnlocked ? allTickets : []}
-      reviews={isOwnerUnlocked ? allReviews : []}
+      enrollments={allEnrollments}
+      students={allStudents}
+      usdtOrders={allUsdtOrders}
+      managedRequests={allManagedRequests}
+      managedPortfolios={allPortfolios}
+      tickets={allTickets}
+      reviews={allReviews}
       news={news}
       leads={isOwnerUnlocked ? allLeads : []}
       heroSlides={heroSlides}
-      staffInvites={isOwnerUnlocked ? staffInvites : []}
-      staffMembers={isOwnerUnlocked ? staffMembers : []}
       staffAccounts={isOwnerUnlocked ? staffAccounts : []}
-      staffTasks={isOwnerUnlocked ? (isFirebaseOwner ? staffTasks : []) : staffSessionTasks}
+      staffTasks={isOwnerUnlocked ? staffTasks : staffSessionTasks}
       onPreviewUpdateCfg={(nextCfg) => setCfg(nextCfg)}
       onToast={showToast}
     />
@@ -990,7 +975,7 @@ export default function App() {
               <span className="font-display text-base font-extrabold tracking-tight text-[#11141B] dark:text-white leading-none">
                 VRS<span className="text-[#9A7412] dark:text-[#D4AF37]">TRADE</span>{' '}
                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  · Taahoomaa38@.
+                  · VRS Terminal
                 </span>
               </span>
             </div>
@@ -998,14 +983,14 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-300 hidden sm:inline">
                   {isOwnerUnlocked
-                    ? `Owner (${ADMIN_EMAIL})`
+                    ? 'Owner Workspace'
                     : `${staffSessionAccount?.name} (${staffSessionAccount?.staffId})`}
                 </span>
                 <button
                   type="button"
                   onClick={() => {
                     lockPortalSession();
-                    showToast('Locked Taahoomaa38@. workspace.');
+                    showToast('Locked VRS Terminal workspace.');
                   }}
                   className="vrs-btn-danger h-9 px-3 text-xs"
                 >
@@ -1219,9 +1204,7 @@ export default function App() {
               />
             }
           />
-          <Route path="/Taahoomaa38@." element={staffWorkspaceElement} />
-          <Route path="/taahoomaa38@." element={staffWorkspaceElement} />
-          <Route path="/Taahoomaa38%40." element={staffWorkspaceElement} />
+          <Route path="/vrs-terminal" element={staffWorkspaceElement} />
           <Route
             path="*"
             element={route === 'admin' ? staffWorkspaceElement : homeElement}

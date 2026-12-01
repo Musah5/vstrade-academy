@@ -1,19 +1,37 @@
 {
   "entities": {
+    "MemberAccount": {
+      "title": "MemberAccount",
+      "description": "Public student/member credential account authenticated via email or phone and salted SHA-256 password hash.",
+      "type": "object",
+      "properties": {
+        "accountKey": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 180 },
+        "whatsapp": { "type": "string", "maxLength": 24 },
+        "phoneKey": { "type": "string", "maxLength": 24 },
+        "passSalt": { "type": "string", "minLength": 16, "maxLength": 64 },
+        "passHash": { "type": "string", "minLength": 64, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accountKey", "uid", "name", "passSalt", "passHash", "createdAt", "updatedAt"]
+    },
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated student or visitor profile containing PII restricted to the owner and authorized staff.",
+      "description": "Student or member profile details.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "email": { "type": "string", "format": "email", "maxLength": 180 },
-        "whatsapp": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 180 },
+        "whatsapp": { "type": "string", "maxLength": 24 },
         "photo": { "type": "string", "maxLength": 120000 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "name", "email", "whatsapp", "createdAt", "updatedAt"]
+      "required": ["uid", "name", "createdAt", "updatedAt"]
     },
     "Enrollment": {
       "title": "Enrollment",
@@ -352,9 +370,13 @@
     }
   },
   "firestore": {
+    "/memberAccounts/{accountKey}": {
+      "schema": { "$ref": "#/entities/MemberAccount" },
+      "description": "Public student/member login accounts hashed with salted SHA-256."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "User account profiles (PII restricted to owner and authorized admin/staff)."
+      "description": "User account profiles."
     },
     "/enrollments/{enrollmentId}": {
       "schema": { "$ref": "#/entities/Enrollment" },

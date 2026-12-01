@@ -1,10 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { signInWithPopup, type User } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+} from 'firebase/firestore';
 import {
   ArrowRight,
+  BadgeCheck,
   CheckCircle2,
   Clock,
+  Eye,
+  EyeOff,
+  Mail,
   ShieldCheck,
   Sparkles,
   TrendingUp,
@@ -12,8 +25,9 @@ import {
   X,
 } from 'lucide-react';
 import { BRAND_LOGO } from '../defaults';
-import { auth, db, googleProvider } from '../firebase';
-import { safeUrl } from '../utils/format';
+import { db } from '../firebase';
+import type { AppUser, MemberAccount, StudentRecord } from '../types';
+import { hashStaffPassword, makeId, sha256Hex } from '../utils/format';
 import {
   clearRateLimit,
   formatCooldownTime,
@@ -26,8 +40,18 @@ const AUTH_MODAL_BUCKET = 'auth_modal_signin';
 interface AuthSplitModalProps {
   open: boolean;
   initialMode?: 'signin' | 'create';
-  onClose: (user: User | null) => void;
+  onClose: (user: AppUser | null) => void;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
+}
+
+type SignInMethod = 'credentials' | 'student_id';
+
+function digitsOnly(raw: string): string {
+  return (raw || '').replace(/[^\d]/g, '');
+}
+
+function isEmailSyntax(raw: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim());
 }
 
 export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
@@ -37,10 +61,24 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
   onToast,
 }) => {
   const [mode, setMode] = useState<'signin' | 'create'>(initialMode);
+  const [signInMethod, setSignInMethod] = useState<SignInMethod>('credentials');
+
+  // Create Account fields
   const [fullName, setFullName] = useState('');
+  const [emailInput, setEmailInput] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
+  const [createPassword, setCreatePassword] = useState('');
+  const [showCreatePass, setShowCreatePass] = useState(false);
+
+  // Sign In fields (Email/Phone + Password OR Student ID + Access Code)
+  const [identifierInput, setIdentifierInput] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPass, setShowLoginPass] = useState(false);
+  const [studentIdInput, setStudentIdInput] = useState('');
+  const [accessCodeInput, setAccessCodeInput] = useState('');
+
   const [busy, setBusy] = useState(false);
-  const [confirmedUser, setConfirmedUser] = useState<User | null>(null);
+  const [confirmedUser, setConfirmedUser] = useState<AppUser | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [cooldownRemainingMs, setCooldownRemainingMs] = useState(0);
 
@@ -49,6 +87,9 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
       setMode(initialMode);
       setConfirmedUser(null);
       setBusy(false);
+      setCreatePassword('');
+      setLoginPassword('');
+      setAccessCodeInput('');
       const rl = readRateLimit(AUTH_MODAL_BUCKET);
       setCooldownRemainingMs(rl.remainingMs);
       setErrorMsg(
@@ -88,12 +129,253 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
   const isCreate = mode === 'create';
   const isLocked = cooldownRemainingMs > 0;
 
-  const handleGoogleAuth = async (e: React.FormEvent) => {
+  const finishSuccess = (nextUser: AppUser, toastMessage: string) => {
+    clearRateLimit(AUTH_MODAL_BUCKET);
+    setCooldownRemainingMs(0);
+    setConfirmedUser(nextUser);
+    onToast(toastMessage);
+
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    window.setTimeout(() => {
+      onClose(nextUser);
+    }, reduced ? 200 : 950);
+  };
+
+  const handleFailedSignIn = (baseMsg: string) => {
+    const nextRl = recordFailedAttempt(AUTH_MODAL_BUCKET);
+    setLoginPassword('');
+    setAccessCodeInput('');
+    if (nextRl.isLocked) {
+      setCooldownRemainingMs(nextRl.remainingMs);
+      const lockMsg = `Sign-in failed twice. Please come back in 5 minutes (${formatCooldownTime(nextRl.remainingMs)} remaining) before trying again.`;
+      setErrorMsg(lockMsg);
+      onToast(lockMsg, 'err');
+    } else {
+      const msg = `${baseMsg} (${nextRl.attemptsLeft} attempt remaining before a 5-minute cooldown).`;
+      setErrorMsg(msg);
+      onToast(baseMsg, 'err');
+    }
+  };
+
+  const handleCreateAccount = async () => {
+    const cleanName = fullName.trim().slice(0, 120);
+    const cleanEmail = emailInput.trim().toLowerCase();
+    const cleanWa = whatsapp.trim().slice(0, 24);
+    const cleanPhoneKey = digitsOnly(cleanWa);
+
+    if (cleanName.length < 2) {
+      setErrorMsg('Enter your full name (at least 2 characters).');
+      return;
+    }
+    if (!cleanEmail && !cleanPhoneKey) {
+      setErrorMsg('Enter an email address or a WhatsApp/phone number.');
+      return;
+    }
+    if (cleanEmail && !isEmailSyntax(cleanEmail)) {
+      setErrorMsg('Enter a valid email address.');
+      return;
+    }
+    if (cleanWa && cleanPhoneKey.length < 7) {
+      setErrorMsg('Enter a valid WhatsApp / phone number (at least 7 digits).');
+      return;
+    }
+    if (createPassword.length < 6) {
+      setErrorMsg('Create a password with at least 6 characters.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (cleanEmail) {
+        const emailDup = await getDocs(
+          query(collection(db, 'memberAccounts'), where('email', '==', cleanEmail), limit(1))
+        );
+        if (!emailDup.empty) {
+          setErrorMsg('An account with this email already exists. Switch to Sign In.');
+          return;
+        }
+      }
+      if (cleanPhoneKey.length >= 7) {
+        const phoneDup = await getDocs(
+          query(
+            collection(db, 'memberAccounts'),
+            where('phoneKey', '==', cleanPhoneKey),
+            limit(1)
+          )
+        );
+        if (!phoneDup.empty) {
+          setErrorMsg('An account with this phone number already exists. Switch to Sign In.');
+          return;
+        }
+      }
+
+      const accountKey = makeId('MEM');
+      const uid = makeId('USR');
+      const { salt, hash } = await hashStaffPassword(createPassword);
+
+      await setDoc(doc(db, 'memberAccounts', accountKey), {
+        accountKey,
+        uid,
+        name: cleanName,
+        ...(cleanEmail ? { email: cleanEmail } : {}),
+        ...(cleanWa ? { whatsapp: cleanWa } : {}),
+        ...(cleanPhoneKey ? { phoneKey: cleanPhoneKey } : {}),
+        passSalt: salt,
+        passHash: hash,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await setDoc(doc(db, 'users', uid), {
+        uid,
+        name: cleanName,
+        ...(cleanEmail ? { email: cleanEmail } : {}),
+        ...(cleanWa ? { whatsapp: cleanWa } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const nextUser: AppUser = {
+        uid,
+        email: cleanEmail,
+        ...(cleanWa ? { phone: cleanWa } : {}),
+        displayName: cleanName,
+      };
+      finishSuccess(nextUser, 'Account created — welcome to VRSTRADE.');
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to create your account right now. Please try again.';
+      setErrorMsg(msg);
+      onToast(msg, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCredentialsSignIn = async () => {
+    const rawId = identifierInput.trim();
+    if (!rawId) {
+      setErrorMsg('Enter your registered email address or phone number.');
+      return;
+    }
+    if (!loginPassword) {
+      setErrorMsg('Enter your account password.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      let matchedAcct: MemberAccount | null = null;
+      if (rawId.includes('@')) {
+        const snap = await getDocs(
+          query(
+            collection(db, 'memberAccounts'),
+            where('email', '==', rawId.toLowerCase()),
+            limit(1)
+          )
+        );
+        if (!snap.empty) {
+          matchedAcct = snap.docs[0].data() as MemberAccount;
+        }
+      } else {
+        const phoneDigits = digitsOnly(rawId);
+        if (phoneDigits.length >= 7) {
+          const snap = await getDocs(
+            query(
+              collection(db, 'memberAccounts'),
+              where('phoneKey', '==', phoneDigits),
+              limit(1)
+            )
+          );
+          if (!snap.empty) {
+            matchedAcct = snap.docs[0].data() as MemberAccount;
+          }
+        }
+      }
+
+      if (!matchedAcct) {
+        handleFailedSignIn('No matching account found for those credentials.');
+        return;
+      }
+
+      const candidateHash = await sha256Hex(`${matchedAcct.passSalt}:${loginPassword}`);
+      if (candidateHash !== matchedAcct.passHash) {
+        handleFailedSignIn('Incorrect password.');
+        return;
+      }
+
+      const nextUser: AppUser = {
+        uid: matchedAcct.uid,
+        email: matchedAcct.email || '',
+        ...(matchedAcct.whatsapp ? { phone: matchedAcct.whatsapp } : {}),
+        displayName: matchedAcct.name,
+      };
+      finishSuccess(nextUser, `Signed in as ${matchedAcct.name}.`);
+    } catch {
+      setErrorMsg('Unable to sign in right now. Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStudentIdSignIn = async () => {
+    const cleanSid = studentIdInput.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const cleanCode = accessCodeInput.trim().toUpperCase();
+
+    if (!cleanSid) {
+      setErrorMsg('Enter your Student ID (for example, VRS-2026-0001).');
+      return;
+    }
+    if (!cleanCode) {
+      setErrorMsg('Enter your Access Code issued by the Academy Desk.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const snap = await getDoc(doc(db, 'students', cleanSid));
+      if (!snap.exists()) {
+        handleFailedSignIn('Student ID or Access Code did not match.');
+        return;
+      }
+
+      const st = snap.data() as StudentRecord;
+      const candidateHash = await sha256Hex(cleanCode);
+      const storedCode = (st.accessCode || '').trim().toUpperCase();
+      const valid =
+        (storedCode && storedCode === cleanCode) ||
+        Boolean(st.codeHash && st.codeHash === candidateHash);
+
+      if (!valid) {
+        handleFailedSignIn('Student ID or Access Code did not match.');
+        return;
+      }
+
+      const nextUser: AppUser = {
+        uid: st.ownerUid || st.id,
+        email: (st.email || '').toLowerCase(),
+        displayName: st.name,
+        studentId: st.id,
+      };
+      finishSuccess(nextUser, `Welcome back, ${st.name} (${st.id}).`);
+    } catch {
+      setErrorMsg('Unable to verify Student ID right now. Check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
     const currentRl = readRateLimit(AUTH_MODAL_BUCKET);
-    if (currentRl.isLocked) {
+    if (currentRl.isLocked && !isCreate) {
       setCooldownRemainingMs(currentRl.remainingMs);
       setErrorMsg(
         `Too many failed sign-in attempts. Please come back in 5 minutes (${formatCooldownTime(currentRl.remainingMs)} remaining) before trying again.`
@@ -101,82 +383,15 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
       return;
     }
 
-    const cleanWaInput = whatsapp.trim();
-    if (isCreate && fullName.trim().length > 0 && fullName.trim().length < 2) {
-      setErrorMsg('Enter your full name (at least 2 characters) or leave blank to use Google profile.');
+    if (isCreate) {
+      await handleCreateAccount();
       return;
     }
-    if (isCreate && cleanWaInput.length > 0 && cleanWaInput.replace(/[^\d]/g, '').length < 7) {
-      setErrorMsg('Enter a valid WhatsApp number (at least 7 digits) or leave blank for now.');
+    if (signInMethod === 'student_id') {
+      await handleStudentIdSignIn();
       return;
     }
-
-    setBusy(true);
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      const fbUser = cred.user;
-
-      if (isCreate && fbUser && cleanWaInput.length >= 7) {
-        const cleanName = (fullName.trim() || fbUser.displayName || 'VRSTRADE Member').slice(0, 120);
-        const safePhoto = safeUrl(fbUser.photoURL || undefined);
-        const userRef = doc(db, 'users', fbUser.uid);
-        try {
-          const existingSnap = await getDoc(userRef);
-          const existingCreatedAt = existingSnap.exists()
-            ? (existingSnap.data()?.createdAt ?? serverTimestamp())
-            : serverTimestamp();
-          await setDoc(
-            userRef,
-            {
-              uid: fbUser.uid,
-              name: cleanName,
-              email: (fbUser.email || '').toLowerCase(),
-              whatsapp: cleanWaInput.slice(0, 24),
-              ...(safePhoto && safePhoto.length <= 120000
-                ? { photo: safePhoto }
-                : {}),
-              createdAt: existingCreatedAt,
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true }
-          );
-        } catch {
-          // Non-fatal: user is signed in with Google; checkout/desk can complete profile later
-        }
-      }
-
-      clearRateLimit(AUTH_MODAL_BUCKET);
-      setCooldownRemainingMs(0);
-      setConfirmedUser(fbUser);
-      onToast(isCreate ? 'Account ready — welcome to VRSTRADE.' : 'Signed in with Google.');
-
-      const reduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-      window.setTimeout(() => {
-        onClose(fbUser);
-      }, reduced ? 200 : 1050);
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setBusy(false);
-        return;
-      }
-      const nextRl = recordFailedAttempt(AUTH_MODAL_BUCKET);
-      const rawMsg = err instanceof Error ? err.message : 'Authentication cancelled or blocked.';
-      if (nextRl.isLocked) {
-        setCooldownRemainingMs(nextRl.remainingMs);
-        const lockMsg = `Sign-in failed twice. Please come back in 5 minutes (${formatCooldownTime(nextRl.remainingMs)} remaining) before trying again.`;
-        setErrorMsg(lockMsg);
-        onToast(lockMsg, 'err');
-      } else {
-        setErrorMsg(rawMsg);
-        onToast(rawMsg, 'err');
-      }
-    } finally {
-      setBusy(false);
-    }
+    await handleCredentialsSignIn();
   };
 
   return (
@@ -202,9 +417,8 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
         }}
       />
 
-      {/* Outer Glassy Split-Panel Card (r_outer = 24px, p-3 = 12px => r_inner = 12px) */}
+      {/* Outer Glassy Split-Panel Card */}
       <div className="relative my-auto max-h-[92dvh] overflow-y-auto overscroll-contain w-full max-w-4xl rounded-[24px] p-3 vrs-glass-heavy">
-        {/* Ambient Glow */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-24 -left-24 w-64 h-64 rounded-full blur-3xl opacity-25 bg-[#E8B93F]"
@@ -227,7 +441,6 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
         )}
 
         {confirmedUser ? (
-          /* Signed-In Confirmation State */
           <div className="relative z-10 rounded-[12px] bg-[#0B0E14]/90 border border-emerald-500/35 p-10 sm:p-14 text-center space-y-4">
             <div className="vrs-check-pop w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-center mx-auto shadow-[0_0_28px_rgba(34,230,184,0.28)]">
               <CheckCircle2 className="w-9 h-9 text-[#22E6B8]" />
@@ -242,19 +455,22 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
               You&apos;re Signed In
             </h2>
             <p className="text-sm text-slate-300 max-w-md mx-auto">
-              Welcome back, <strong className="text-white">{confirmedUser.displayName || confirmedUser.email}</strong>. Loading your VRSTRADE desk access now...
+              Welcome back,{' '}
+              <strong className="text-white">
+                {confirmedUser.displayName || confirmedUser.email || confirmedUser.phone}
+              </strong>
+              . Loading your VRSTRADE desk access now...
             </p>
           </div>
         ) : (
-          /* Responsive Desktop Split Grid with Sliding Welcome Showcase Panel */
-          <div className="relative grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch min-h-[430px]">
-            {/* Focused Form Panel (Slides Left <-> Right on Desktop) */}
+          <div className="relative grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch min-h-[460px]">
+            {/* Focused Form Panel */}
             <div
               className={`relative z-10 rounded-[12px] border border-black/10 dark:border-white/10 bg-[#F3F5F8]/95 dark:bg-[#0E1218]/95 p-5 sm:p-8 flex flex-col justify-between transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isCreate ? 'lg:translate-x-[calc(100%+0.75rem)]' : 'lg:translate-x-0'
               }`}
             >
-              <div className="space-y-5">
+              <div className="space-y-4">
                 {/* Mode Toggle Tabs */}
                 <div className="inline-flex rounded-[10px] border border-black/10 dark:border-white/10 bg-[#E6E9EE] dark:bg-[#080A0E] p-1 gap-1">
                   <button
@@ -275,7 +491,7 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
                     type="button"
                     onClick={() => {
                       setMode('create');
-                      if (!isLocked) setErrorMsg('');
+                      setErrorMsg('');
                     }}
                     className={`px-3.5 py-1.5 rounded-[7px] text-xs font-bold transition-colors ${
                       isCreate
@@ -299,13 +515,13 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
                   </h2>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
                     {isCreate
-                      ? 'Set your student display name & WhatsApp contact, then link your verified Google account.'
-                      : 'Access your student progression, downloadable certificates, managed account chart, and USDT orders.'}
+                      ? 'Register with your name, email or WhatsApp phone number, and password.'
+                      : 'Sign in with your email/phone and password, or use your Student ID and Access Code.'}
                   </p>
                 </div>
 
-                <form onSubmit={handleGoogleAuth} className="space-y-3.5">
-                  {isLocked && (
+                <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+                  {!isCreate && isLocked && (
                     <div
                       role="status"
                       className="rounded-[10px] border border-amber-500/45 bg-amber-500/12 px-3 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2"
@@ -325,45 +541,214 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
                   {isCreate ? (
                     <>
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                          Full Name (For Certificates &amp; Desk)
+                        <label
+                          htmlFor="vrs-create-name"
+                          className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+                        >
+                          Full Name *
                         </label>
                         <input
+                          id="vrs-create-name"
                           type="text"
-                          disabled={isLocked}
+                          required
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
                           placeholder="e.g. Kwame Boateng"
-                          className="w-full h-11 px-3.5 rounded-[10px] border border-black/15 dark:border-white/15 bg-[#E6E9EE] dark:bg-[#080A0E] text-base sm:text-sm text-[#11141B] dark:text-white focus:outline-none focus:border-[#E8B93F] disabled:opacity-60"
+                          className="w-full h-10 px-3.5 rounded-[10px] border border-black/15 dark:border-white/15 bg-[#E6E9EE] dark:bg-[#080A0E] text-base sm:text-sm text-[#11141B] dark:text-white focus:outline-none focus:border-[#E8B93F]"
                         />
                       </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label
+                            htmlFor="vrs-create-email"
+                            className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+                          >
+                            Email Address
+                          </label>
+                          <input
+                            id="vrs-create-email"
+                            type="email"
+                            value={emailInput}
+                            onChange={(e) => setEmailInput(e.target.value)}
+                            placeholder="you@example.com"
+                            className="w-full h-10 px-3 rounded-[10px] border border-black/15 dark:border-white/15 bg-[#E6E9EE] dark:bg-[#080A0E] text-base sm:text-sm text-[#11141B] dark:text-white focus:outline-none focus:border-[#E8B93F]"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="vrs-create-phone"
+                            className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+                          >
+                            WhatsApp / Phone
+                          </label>
+                          <input
+                            id="vrs-create-phone"
+                            type="tel"
+                            value={whatsapp}
+                            onChange={(e) => setWhatsapp(e.target.value)}
+                            placeholder="+233..., +234..."
+                            className="w-full h-10 px-3 rounded-[10px] border border-black/15 dark:border-white/15 bg-[#E6E9EE] dark:bg-[#080A0E] font-mono-num text-base sm:text-sm text-[#11141B] dark:text-white focus:outline-none focus:border-[#E8B93F]"
+                          />
+                        </div>
+                      </div>
                       <div>
-                        <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                          WhatsApp Number (Optional · All Countries)
+                        <label
+                          htmlFor="vrs-create-pass"
+                          className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+                        >
+                          Password * (Min 6 Characters)
                         </label>
-                        <input
-                          type="tel"
-                          disabled={isLocked}
-                          value={whatsapp}
-                          onChange={(e) => setWhatsapp(e.target.value)}
-                          placeholder="+233..., +44..., +1... (any country)"
-                          className="w-full h-11 px-3.5 rounded-[10px] border border-black/15 dark:border-white/15 bg-[#E6E9EE] dark:bg-[#080A0E] font-mono-num text-base sm:text-sm text-[#11141B] dark:text-white focus:outline-none focus:border-[#E8B93F] disabled:opacity-60"
-                        />
+                        <div className="relative">
+                          <input
+                            id="vrs-create-pass"
+                            type={showCreatePass ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            value={createPassword}
+                            onChange={(e) => setCreatePassword(e.target.value)}
+                            placeholder="Choose a secure password"
+                            className="w-full h-10 pl-3.5 pr-10 rounded-[10px] border border-black/15 dark:border-white/15 bg-[#E6E9EE] dark:bg-[#080A0E] text-base sm:text-sm text-[#11141B] dark:text-white focus:outline-none focus:border-[#E8B93F]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowCreatePass((v) => !v)}
+                            aria-label={showCreatePass ? 'Hide password' : 'Show password'}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-[#11141B] dark:hover:text-white"
+                          >
+                            {showCreatePass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
                       </div>
                     </>
                   ) : (
-                    <div className="rounded-[10px] border border-black/10 dark:border-white/10 bg-[#E6E9EE] dark:bg-[#080A0E] p-3.5 space-y-2 text-xs text-slate-600 dark:text-slate-300">
-                      <div className="flex items-center gap-2 font-semibold text-[#11141B] dark:text-white">
-                        <ShieldCheck className="w-4 h-4 vrs-accent-emerald shrink-0" />
-                        <span>Verified Google One-Tap Security</span>
+                    <>
+                      {/* Sign-In Method Selector: Email/Phone vs Student ID */}
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-[10px] border border-black/10 dark:border-white/10 bg-[#E6E9EE] dark:bg-[#080A0E]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSignInMethod('credentials');
+                            if (!isLocked) setErrorMsg('');
+                          }}
+                          className={`h-8 px-2 rounded-[7px] text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                            signInMethod === 'credentials'
+                              ? 'bg-white dark:bg-[#151B24] text-[#11141B] dark:text-white shadow-sm'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-[#11141B] dark:hover:text-white'
+                          }`}
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          <span>Email / Phone</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSignInMethod('student_id');
+                            if (!isLocked) setErrorMsg('');
+                          }}
+                          className={`h-8 px-2 rounded-[7px] text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                            signInMethod === 'student_id'
+                              ? 'bg-white dark:bg-[#151B24] text-[#11141B] dark:text-white shadow-sm'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-[#11141B] dark:hover:text-white'
+                          }`}
+                        >
+                          <BadgeCheck className="w-3.5 h-3.5" />
+                          <span>Student ID</span>
+                        </button>
                       </div>
-                      <p className="leading-relaxed text-[11px] text-slate-500 dark:text-slate-400">
-                        Your Student IDs, offline receipts, and staff workspace roles automatically sync when you sign in with your verified Google email.
-                      </p>
-                    </div>
+
+                      {signInMethod === 'credentials' ? (
+                        <>
+                          <div>
+                            <label
+                              htmlFor="vrs-login-identifier"
+                              className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+                            >
+                              Email or Phone Number *
+                            </label>
+                            <input
+                              id="vrs-login-identifier"
+                              type="text"
+                              disabled={isLocked}
+                              value={identifierInput}
+                              onChange={(e) => setIdentifierInput(e.target.value)}
+                              placeholder="you@example.com or +233..."
+                              className="w-full h-10 px-3.5 rounded-[10px] border border-black/15 dark:border-white/15 bg-[#E6E9EE] dark:bg-[#080A0E] text-base sm:text-sm text-[#11141B] dark:text-white focus:outline-none focus:border-[#E8B93F] disabled:opacity-60"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="vrs-login-password"
+                              className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+                            >
+                              Password *
+                            </label>
+                            <div className="relative">
+                              <input
+                                id="vrs-login-password"
+                                type={showLoginPass ? 'text' : 'password'}
+                                disabled={isLocked}
+                                value={loginPassword}
+                                onChange={(e) => setLoginPassword(e.target.value)}
+                                placeholder="Enter your password"
+                                className="w-full h-10 pl-3.5 pr-10 rounded-[10px] border border-black/15 dark:border-white/15 bg-[#E6E9EE] dark:bg-[#080A0E] text-base sm:text-sm text-[#11141B] dark:text-white focus:outline-none focus:border-[#E8B93F] disabled:opacity-60"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowLoginPass((v) => !v)}
+                                aria-label={showLoginPass ? 'Hide password' : 'Show password'}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-[#11141B] dark:hover:text-white"
+                              >
+                                {showLoginPass ? (
+                                  <EyeOff className="w-4 h-4" />
+                                ) : (
+                                  <Eye className="w-4 h-4" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div>
+                            <label
+                              htmlFor="vrs-login-student-id"
+                              className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+                            >
+                              Student ID *
+                            </label>
+                            <input
+                              id="vrs-login-student-id"
+                              type="text"
+                              disabled={isLocked}
+                              value={studentIdInput}
+                              onChange={(e) => setStudentIdInput(e.target.value.toUpperCase())}
+                              placeholder="e.g. VRS-2026-0001"
+                              className="w-full h-10 px-3.5 rounded-[10px] border border-black/15 dark:border-white/15 bg-[#E6E9EE] dark:bg-[#080A0E] font-mono-num uppercase text-base sm:text-sm text-[#11141B] dark:text-white focus:outline-none focus:border-[#E8B93F] disabled:opacity-60"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="vrs-login-access-code"
+                              className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
+                            >
+                              Access Code *
+                            </label>
+                            <input
+                              id="vrs-login-access-code"
+                              type="text"
+                              disabled={isLocked}
+                              value={accessCodeInput}
+                              onChange={(e) => setAccessCodeInput(e.target.value.toUpperCase())}
+                              placeholder="8-character Access Code"
+                              className="w-full h-10 px-3.5 rounded-[10px] border border-black/15 dark:border-white/15 bg-[#E6E9EE] dark:bg-[#080A0E] font-mono-num uppercase text-base sm:text-sm text-[#11141B] dark:text-white focus:outline-none focus:border-[#E8B93F] disabled:opacity-60"
+                            />
+                          </div>
+                        </>
+                      )}
+                    </>
                   )}
 
-                  {errorMsg && !isLocked && (
+                  {errorMsg && (!isLocked || isCreate) && (
                     <div
                       role="alert"
                       className="rounded-[10px] border border-rose-500/45 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
@@ -374,17 +759,19 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
 
                   <button
                     type="submit"
-                    disabled={busy || isLocked}
+                    disabled={busy || (!isCreate && isLocked)}
                     className="vrs-btn-primary w-full h-11 px-5 text-sm"
                   >
                     {isCreate ? <UserPlus className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
-                    {isLocked
+                    {!isCreate && isLocked
                       ? `Try again in ${formatCooldownTime(cooldownRemainingMs)}`
                       : busy
-                      ? 'Connecting Google Account...'
+                      ? isCreate
+                        ? 'Creating Account...'
+                        : 'Signing In...'
                       : isCreate
-                      ? 'Continue with Google'
-                      : 'Sign In with Google'}
+                      ? 'Create Account'
+                      : 'Sign In'}
                   </button>
                 </form>
               </div>
@@ -401,18 +788,17 @@ export const AuthSplitModal: React.FC<AuthSplitModalProps> = ({
                   }}
                   className="font-bold vrs-accent-gold hover:underline"
                 >
-                  {isCreate ? 'Switch to Sign In →' : 'Create Account →'}
+                  {isCreate ? 'Switch to Sign In' : 'Create Account'} {'→'}
                 </button>
               </div>
             </div>
 
-            {/* Sliding Glassy Trading Desk Welcome Panel (Slides Opposite Direction on Desktop) */}
+            {/* Sliding Glassy Trading Desk Welcome Panel */}
             <div
               className={`relative z-20 rounded-[12px] border border-white/12 bg-gradient-to-br from-[#0E131A] via-[#0B0F15] to-[#080A0E] text-white p-6 sm:p-8 flex flex-col justify-between overflow-hidden transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isCreate ? 'lg:-translate-x-[calc(100%+0.75rem)]' : 'lg:translate-x-0'
               }`}
             >
-              {/* Subtle Candlestick SVG Accent */}
               <svg
                 aria-hidden="true"
                 viewBox="0 0 320 120"

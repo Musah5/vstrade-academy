@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
   AlertCircle,
@@ -18,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { AppRoute, SiteConfig, UsdtOrder, UserProfile } from '../types';
+import type { AppRoute, AppUser, SiteConfig, UsdtOrder, UserProfile } from '../types';
 import { copyTextWithFallback } from '../utils/clipboard';
 import {
   buildWhatsAppLink,
@@ -39,7 +38,7 @@ import { Reveal } from './Reveal';
 
 interface UsdtDeskSectionProps {
   cfg: SiteConfig;
-  user: User | null;
+  user: AppUser | null;
   profile: UserProfile | null;
   orders: UsdtOrder[];
   onSignIn: () => void;
@@ -1118,7 +1117,7 @@ export const UsdtDeskSection: React.FC<UsdtDeskSectionProps> = ({
                 ? submitting
                   ? 'Submitting Order...'
                   : `Review & Submit ${side.toUpperCase()} Order`
-                : 'Sign In with Google to Submit Order'}
+                : 'Sign In to Submit Order'}
             </button>
 
             {onNavigate && (
@@ -1166,7 +1165,7 @@ export const UsdtDeskSection: React.FC<UsdtDeskSectionProps> = ({
 
               {!user ? (
                 <p className="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
-                  Sign in with Google to view and track your personal USDT order history.
+                  Sign in to view and track your personal USDT order history.
                 </p>
               ) : filteredOrders.length === 0 ? (
                 <p className="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">

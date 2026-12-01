@@ -119,10 +119,10 @@ export const TermsView: React.FC<TermsViewProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   <div className="rounded-xl border border-black/10 dark:border-white/10 bg-[#E8ECF1] dark:bg-[#0B0E11] p-4 space-y-1.5 text-xs">
                     <h3 className="font-bold text-[#11141B] dark:text-white">
-                      Google Sign-In Account Data
+                      Member &amp; Student Account Data
                     </h3>
                     <p>
-                      <strong>Collected:</strong> Google user ID (<code className="font-mono-num">uid</code>), display name, email address, email verification status, and Google profile photo URL.
+                      <strong>Collected:</strong> Member ID (<code className="font-mono-num">uid</code>), full name, email address and/or WhatsApp phone number, salted SHA-256 password digest (never plaintext), or issued Student ID.
                     </p>
                     <p className="text-slate-500 dark:text-slate-400">
                       <strong>Why:</strong> Authenticates your session so your enrollments, USDT orders, managed account requests, support tickets, and student records belong strictly to your account.
@@ -186,10 +186,10 @@ export const TermsView: React.FC<TermsViewProps> = ({
                 </h2>
                 <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm">
                   <li>
-                    <strong>Google Firebase (Authentication &amp; Cloud Firestore):</strong> All account sessions and submitted records (<code className="font-mono-num">users</code>, <code className="font-mono-num">enrollments</code>, <code className="font-mono-num">students</code>, <code className="font-mono-num">usdtOrders</code>, <code className="font-mono-num">managedRequests</code>, <code className="font-mono-num">managedPortfolios</code>, <code className="font-mono-num">tickets</code>, <code className="font-mono-num">reviews</code>, <code className="font-mono-num">leads</code>) are stored securely in our Google Cloud Firestore database. Payment receipt images are compressed in your browser before upload.
+                    <strong>Cloud Firestore Storage:</strong> All member profiles and submitted records (<code className="font-mono-num">memberAccounts</code>, <code className="font-mono-num">users</code>, <code className="font-mono-num">enrollments</code>, <code className="font-mono-num">students</code>, <code className="font-mono-num">usdtOrders</code>, <code className="font-mono-num">managedRequests</code>, <code className="font-mono-num">managedPortfolios</code>, <code className="font-mono-num">tickets</code>, <code className="font-mono-num">reviews</code>, <code className="font-mono-num">leads</code>) are stored securely in our Google Cloud Firestore database. Payment receipt images are compressed in your browser before upload.
                   </li>
                   <li>
-                    <strong>Browser Local Storage (<code className="font-mono-num">localStorage</code>):</strong> Used strictly for two non-tracking functional preferences: <code className="font-mono-num">vrs-theme</code> (remembers your Dark or Light mode choice) and <code className="font-mono-num">vrs-usdt-fx-cache-v2</code> (caches the public USDT/GHS and USDT/NGN conversion rate for 60 seconds).
+                    <strong>Browser Local Storage (<code className="font-mono-num">localStorage</code>):</strong> Used strictly for functional preferences: <code className="font-mono-num">vrs-theme</code> (Dark/Light mode), <code className="font-mono-num">vrs-usdt-fx-cache-v2</code> (caches public USDT/GHS and USDT/NGN conversion rates for 60 seconds), and your signed-in member session metadata.
                   </li>
                   <li>
                     <strong>CoinGecko Public Rate Lookup:</strong> When live FX mode is active, your browser fetches public <code className="font-mono-num">tether</code> reference prices in GHS and NGN from <code className="font-mono-num">api.coingecko.com</code>. No personal user identifiers are sent with this price lookup.
@@ -207,7 +207,7 @@ export const TermsView: React.FC<TermsViewProps> = ({
                   3. Data Access, Correction &amp; Deletion Requests
                 </h2>
                 <p className="text-xs sm:text-sm">
-                  You can review your personal USDT orders, support tickets, and managed portfolio status anytime while signed in with Google. To request a correction or permanent deletion of your profile, free-guide lead record, support ticket, review, or unpublished enrollment application:
+                  You can review your personal USDT orders, support tickets, and managed portfolio status anytime while signed in. To request a correction or permanent deletion of your profile, free-guide lead record, support ticket, review, or unpublished enrollment application:
                 </p>
                 <div className="rounded-xl border border-black/10 dark:border-white/10 bg-[#E8ECF1] dark:bg-[#0B0E11] p-4 text-xs space-y-1.5">
                   <p>
@@ -219,7 +219,7 @@ export const TermsView: React.FC<TermsViewProps> = ({
                     >
                       Customer Support Desk
                     </button>{' '}
-                    using your signed-in Google account with subject &ldquo;Data Deletion / Update Request&rdquo;, or
+                    using your signed-in account with subject &ldquo;Data Deletion / Update Request&rdquo;, or
                   </p>
                   <p>
                     2. Email our administrator directly at{' '}

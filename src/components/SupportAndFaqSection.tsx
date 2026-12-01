@@ -1,15 +1,14 @@
 import React, { useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { AlertCircle, BookOpen, CheckCircle2, ChevronDown, Clock, Mail, MapPin, MessageCircle, Phone, Send } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { SiteConfig, SupportTicket, UserProfile } from '../types';
+import type { AppUser, SiteConfig, SupportTicket, UserProfile } from '../types';
 import { buildWhatsAppLink, fmtDate, makeId, scrollToFirstError } from '../utils/format';
 import { Reveal } from './Reveal';
 
 interface SupportAndFaqSectionProps {
   cfg: SiteConfig;
-  user: User | null;
+  user: AppUser | null;
   profile: UserProfile | null;
   myTickets: SupportTicket[];
   onSignIn: () => void;
@@ -454,7 +453,7 @@ export const SupportAndFaqSection: React.FC<SupportAndFaqSectionProps> = ({
                     className="vrs-btn-primary h-11 px-6 text-sm disabled:opacity-50"
                   >
                     <Send className="w-4 h-4" />
-                    {user ? (ticketBusy ? 'Sending...' : 'Submit Ticket') : 'Sign In with Google to Send'}
+                    {user ? (ticketBusy ? 'Sending...' : 'Submit Ticket') : 'Sign In to Send'}
                   </button>
                 </form>
 

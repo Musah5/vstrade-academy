@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { AlertCircle, ArrowLeft, Building2, Check, CheckCircle2, Copy, Lock, Send, ShieldAlert, Tag, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { AppRoute, PaymentMethod, SiteConfig, UserProfile } from '../types';
+import type { AppRoute, AppUser, PaymentMethod, SiteConfig, UserProfile } from '../types';
 import { copyTextWithFallback } from '../utils/clipboard';
 import {
   buildWhatsAppLink,
@@ -26,7 +25,7 @@ interface EnrollCheckoutProps {
   cfg: SiteConfig;
   selectedClassId: string;
   onSelectClass: (id: string) => void;
-  user: User | null;
+  user: AppUser | null;
   profile: UserProfile | null;
   onSignIn: () => void;
   onNavigate: (route: AppRoute, sectionId?: string) => void;
@@ -1045,7 +1044,7 @@ export const EnrollCheckout: React.FC<EnrollCheckoutProps> = ({
                 ? submitting
                   ? 'Submitting Enrollment...'
                   : 'Review & Complete Enrollment'
-                : 'Sign In with Google to Enroll'}
+                : 'Sign In to Enroll'}
             </button>
           </form>
 

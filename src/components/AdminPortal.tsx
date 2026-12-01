@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   ArrowLeftRight,
@@ -28,8 +27,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
+  AppUser,
   CertConfig,
   Enrollment,
   HeroSlide,
@@ -59,10 +59,9 @@ import { AdminPromotionsPanel } from './admin/AdminPromotionsPanel';
 import { AdminSettingsPanel } from './admin/AdminSettingsPanel';
 
 interface AdminPortalProps {
-  user: User | null;
+  user: AppUser | null;
   isAdmin: boolean;
-  cloudSyncActive?: boolean;
-  staffMember: StaffMember | null;
+  staffMember?: StaffMember | null;
   staffAccountSession?: StaffAccount | null;
   previewMode?: boolean;
   onSignIn?: () => void;
@@ -80,8 +79,8 @@ interface AdminPortalProps {
   news: NewsPost[];
   leads: Lead[];
   heroSlides: HeroSlide[];
-  staffInvites: StaffInvite[];
-  staffMembers: StaffMember[];
+  staffInvites?: StaffInvite[];
+  staffMembers?: StaffMember[];
   staffAccounts?: StaffAccount[];
   staffTasks: StaffTask[];
   onPreviewUpdateCfg?: (nextCfg: SiteConfig) => void;
@@ -106,8 +105,7 @@ type WorkspaceId =
 export const AdminPortal: React.FC<AdminPortalProps> = ({
   user,
   isAdmin,
-  cloudSyncActive = true,
-  staffMember,
+  staffMember = null,
   staffAccountSession = null,
   previewMode = false,
   onSignIn,
@@ -125,8 +123,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   news,
   leads,
   heroSlides,
-  staffInvites,
-  staffMembers,
+  staffInvites = [],
+  staffMembers = [],
   staffAccounts = [],
   staffTasks,
   onPreviewUpdateCfg,
@@ -134,14 +132,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   onToast,
 }) => {
   const effectiveAdmin = previewMode || isAdmin;
-  const safeWriteMode = previewMode || (effectiveAdmin && !cloudSyncActive);
-  const isGoogleStaff = Boolean(!effectiveAdmin && staffMember?.active);
-  const isStaffIdSession = Boolean(!effectiveAdmin && !isGoogleStaff && staffAccountSession?.active);
-  const canApprovals = effectiveAdmin || Boolean(isGoogleStaff && staffMember?.perms?.approvals);
-  const canManaged = effectiveAdmin || Boolean(isGoogleStaff && staffMember?.perms?.managed);
-  const canUsdt = effectiveAdmin || Boolean(isGoogleStaff && staffMember?.perms?.usdt);
-  const canSupport = effectiveAdmin || Boolean(isGoogleStaff && staffMember?.perms?.support);
-  const canNews = effectiveAdmin || Boolean(isGoogleStaff && staffMember?.perms?.news);
+  const safeWriteMode = previewMode;
+  const isStaffIdSession = Boolean(!effectiveAdmin && staffAccountSession?.active);
+  const canApprovals = effectiveAdmin || Boolean(isStaffIdSession && staffAccountSession?.perms?.approvals);
+  const canManaged = effectiveAdmin || Boolean(isStaffIdSession && staffAccountSession?.perms?.managed);
+  const canUsdt = effectiveAdmin || Boolean(isStaffIdSession && staffAccountSession?.perms?.usdt);
+  const canSupport = effectiveAdmin || Boolean(isStaffIdSession && staffAccountSession?.perms?.support);
+  const canNews = effectiveAdmin || Boolean(isStaffIdSession && staffAccountSession?.perms?.news);
 
   const pendingEnrollCount = enrollments.filter((e) => e.status === 'pending').length;
   const pendingManagedCount = managedRequests.filter((r) => r.status === 'pending').length;
@@ -182,7 +179,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       label: 'My Tasks',
       desc: 'Assigned operational checklist, status updates & Share Task',
       icon: CheckSquare,
-      allowed: !effectiveAdmin && (isStaffIdSession || isGoogleStaff || myTasks.length > 0),
+      allowed: !effectiveAdmin && (isStaffIdSession || myTasks.length > 0),
       badge: openMyTasksCount,
     },
     {
@@ -366,11 +363,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const saveSiteConfig = async (nextCfg: SiteConfig) => {
     if (safeWriteMode) {
       onPreviewUpdateCfg?.(nextCfg);
-      onToast(
-        previewMode
-          ? 'Preview mode: Site settings applied locally. Sign in as Owner to publish to Firebase.'
-          : `Owner session: Settings updated locally. Enable Email/Password auth in Firebase Console for ${ADMIN_EMAIL} to persist live.`
-      );
+      onToast('Preview mode: Site settings applied locally.');
       return;
     }
     try {
@@ -443,7 +436,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
     const f = sanitizeSummaryField;
     const lines: string[] = [
-      'VRSTRADE Taahoomaa38@. SUMMARY',
+      'VRSTRADE VRS TERMINAL SUMMARY',
       `Generated: ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`,
       `Filter: ${adminSearch.trim() ? `"${f(adminSearch, 80)}"` : 'All Records'}`,
       `Matching Records: ${totalMatches}`,
@@ -563,14 +556,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <Eye className="w-4 h-4 vrs-accent-gold shrink-0 mt-0.5" />
               <div>
                 <span className="font-bold text-[#11141B] dark:text-white block">
-                  {user?.email
-                    ? `Taahoomaa38@. Preview · Signed in as ${user.email}`
-                    : 'Taahoomaa38@. Preview Mode'}
+                  VRS Terminal Preview Mode
                 </span>
                 <p className="text-slate-600 dark:text-slate-300 mt-0.5">
-                  {user?.email
-                    ? 'Inspecting sample operations data. Sign in with the authorized Owner account to publish changes live.'
-                    : 'Explore the Bento dashboard, collapsible glass sidebar, and live balance line chart before publishing.'}
+                  Explore the Bento dashboard, collapsible glass sidebar, and live balance line chart before publishing.
                 </p>
               </div>
             </div>
@@ -581,25 +570,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 className="vrs-btn-primary h-9 px-4 text-xs shrink-0 self-start sm:self-center"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                {user?.email ? 'Switch to Owner Account' : 'Sign In as Owner'}
+                Sign In to Terminal
               </button>
             )}
-          </div>
-        )}
-
-        {!previewMode && effectiveAdmin && !cloudSyncActive && (
-          <div className="vrs-glass rounded-2xl border-[#D4AF37]/45 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-start gap-2.5">
-              <ShieldCheck className="w-4 h-4 vrs-accent-gold shrink-0 mt-0.5" />
-              <div>
-                <span className="font-bold text-[#11141B] dark:text-white block">
-                  Owner Workspace Unlocked ({ADMIN_EMAIL})
-                </span>
-                <p className="text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
-                  Full administrative access is open without Google popups. To enable live Cloud Firestore reads and writes with your Admin Password, enable the Email/Password sign-in provider in Firebase Authentication for {ADMIN_EMAIL} (marked verified) with your master password.
-                </p>
-              </div>
-            </div>
           </div>
         )}
 
@@ -609,15 +582,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em] vrs-accent-gold">
               <ShieldCheck className="w-4 h-4" />
               {previewMode
-                ? 'Taahoomaa38@. · Preview'
+                ? 'VRS Terminal · Preview'
                 : isAdmin
-                ? 'Taahoomaa38@. · Owner Workspace'
+                ? 'VRS Terminal · Owner Workspace'
                 : isStaffIdSession && staffAccountSession
-                ? `Taahoomaa38@. · ${staffAccountSession.role} (${staffAccountSession.staffId})`
-                : `Taahoomaa38@. · ${staffMember?.role || 'Staff'} Workspace`}
+                ? `VRS Terminal · ${staffAccountSession.role} (${staffAccountSession.staffId})`
+                : `VRS Terminal · ${staffMember?.role || 'Staff'} Workspace`}
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#11141B] dark:text-white mt-1 [text-wrap:balance]">
-              Taahoomaa38@. Management Portal
+              VRS Operations Portal
             </h1>
           </div>
 
@@ -626,7 +599,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <button
                 type="button"
                 onClick={onLockPortal}
-                title="Lock Taahoomaa38@. workspace"
+                title="Lock VRS Terminal workspace"
                 className="vrs-btn-secondary h-11 px-3.5 text-xs shrink-0"
               >
                 <Lock className="w-3.5 h-3.5 text-[#9A7412] dark:text-[#D4AF37]" />
@@ -763,7 +736,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 value={adminSearch}
                 onChange={(e) => setAdminSearch(e.target.value)}
                 placeholder="Search enrollments, USDT orders, students, or managed requests by name, ID, email, or phone..."
-                aria-label="Filter Taahoomaa38@. records by name, reference ID, email, or phone"
+                aria-label="Filter VRS Terminal records by name, reference ID, email, or phone"
                 className="w-full h-10 pl-10 pr-10 rounded-xl border border-black/12 dark:border-white/12 bg-[#E9ECF1] dark:bg-[#090B0E] text-xs sm:text-sm text-[#11141B] dark:text-white placeholder:text-slate-500 focus:outline-none focus:border-[#D4AF37]"
               />
               {adminSearch && (
@@ -970,7 +943,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </button>
             </div>
 
-            <nav aria-label="Taahoomaa38@. sections" className="space-y-1">
+            <nav aria-label="VRS Terminal sections" className="space-y-1">
               {allowedItems.map((item) => {
                 const Icon = item.icon;
                 const active = workspace === item.id;
