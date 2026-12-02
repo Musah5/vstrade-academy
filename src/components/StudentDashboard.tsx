@@ -663,13 +663,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             </div>
             <div className="space-y-2">
               <p className="font-mono-num text-[11px] font-bold uppercase tracking-[0.2em] text-[#9A7412] dark:text-[#E8B93F]">
-                Restricted Student Portal
+                Existing Students Only
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#11141B] dark:text-white">
-                Student Sign-In Required
+                Student Portal Sign In
               </h1>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Access to enrollment status, assigned program progression, downloadable certificates, and account transaction history is restricted to authenticated VRSTRADE members.
+                Enter the Student ID and Access Code issued by Admin after mentorship tuition approval to view your course progress and download your graduation certificate. New applicants can enroll directly without creating an account.
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
@@ -679,7 +679,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 className="vrs-btn-primary flex-1 h-11 px-5 text-sm"
               >
                 <LogIn className="w-4 h-4" />
-                Sign In / Create Account
+                Sign In with Student ID
               </button>
               <button
                 type="button"

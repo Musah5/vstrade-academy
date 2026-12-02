@@ -239,6 +239,31 @@ export function makeId(prefix = 'id'): string {
   return `${prefix}-${stamp}-${rand}`;
 }
 
+const VISITOR_UID_KEY = 'vrs_visitor_uid_v1';
+let memoryVisitorUid = '';
+
+export function getOrCreateVisitorUid(): string {
+  if (memoryVisitorUid) return memoryVisitorUid;
+  const fallbackId = makeId('VIS');
+  if (typeof window === 'undefined') {
+    memoryVisitorUid = fallbackId;
+    return memoryVisitorUid;
+  }
+  try {
+    const existing = (window.localStorage.getItem(VISITOR_UID_KEY) || '').trim();
+    if (/^[a-zA-Z0-9_-]{6,128}$/.test(existing)) {
+      memoryVisitorUid = existing;
+      return existing;
+    }
+    window.localStorage.setItem(VISITOR_UID_KEY, fallbackId);
+    memoryVisitorUid = fallbackId;
+    return fallbackId;
+  } catch {
+    memoryVisitorUid = fallbackId;
+    return fallbackId;
+  }
+}
+
 export function makeAccessCode(length = 8): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';

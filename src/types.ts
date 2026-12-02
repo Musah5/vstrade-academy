@@ -304,6 +304,7 @@ export interface ManagedRequest {
   whatsapp: string;
   email?: string;
   capital: number;
+  brokerDetails?: string;
   payMethodId?: string;
   payMethod?: string;
   payAccount?: string;

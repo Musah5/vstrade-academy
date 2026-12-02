@@ -24,6 +24,7 @@ import {
   fmtDate,
   fmtGHS,
   fmtNGN,
+  getOrCreateVisitorUid,
   makeId,
   scrollToFirstError,
   toYoutubeEmbed,
@@ -41,7 +42,6 @@ interface UsdtDeskSectionProps {
   user: AppUser | null;
   profile: UserProfile | null;
   orders: UsdtOrder[];
-  onSignIn: () => void;
   onNavigate?: (route: AppRoute, sectionId?: string) => void;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
 }
@@ -53,7 +53,6 @@ export const UsdtDeskSection: React.FC<UsdtDeskSectionProps> = ({
   user,
   profile,
   orders,
-  onSignIn,
   onNavigate,
   onToast,
 }) => {
@@ -289,27 +288,18 @@ export const UsdtDeskSection: React.FC<UsdtDeskSectionProps> = ({
     }
 
     setFieldErrors({});
-    if (!user) {
-      onSignIn();
-      return;
-    }
-
     setConfirmOpen(true);
   };
 
   const executeSubmitOrder = async () => {
-    if (!user) {
-      setConfirmOpen(false);
-      onSignIn();
-      return;
-    }
+    const ownerUid = user?.uid || getOrCreateVisitorUid();
 
     setSubmitting(true);
     const id = makeId('USDT');
     try {
       await setDoc(doc(db, 'usdtOrders', id), {
         id,
-        ownerUid: user.uid,
+        ownerUid,
         side,
         amount: safeAmount,
         cur,
@@ -1113,11 +1103,9 @@ export const UsdtDeskSection: React.FC<UsdtDeskSectionProps> = ({
               className="vrs-btn-primary w-full h-12 px-5 text-sm disabled:opacity-50"
             >
               <Send className="w-4 h-4" />
-              {user
-                ? submitting
-                  ? 'Submitting Order...'
-                  : `Review & Submit ${side.toUpperCase()} Order`
-                : 'Sign In to Submit Order'}
+              {submitting
+                ? 'Submitting Order...'
+                : `Review & Submit ${side.toUpperCase()} Order`}
             </button>
 
             {onNavigate && (
@@ -1163,13 +1151,9 @@ export const UsdtDeskSection: React.FC<UsdtDeskSectionProps> = ({
                 </div>
               </div>
 
-              {!user ? (
+              {filteredOrders.length === 0 ? (
                 <p className="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
-                  Sign in to view and track your personal USDT order history.
-                </p>
-              ) : filteredOrders.length === 0 ? (
-                <p className="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
-                  No USDT orders found yet.
+                  No USDT orders submitted from this browser yet.
                 </p>
               ) : (
                 <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">

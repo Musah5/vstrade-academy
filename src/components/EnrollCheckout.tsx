@@ -13,6 +13,7 @@ import {
   fmtNGN,
   fmtUSD,
   formatPromoRemaining,
+  getOrCreateVisitorUid,
   makeId,
   normalizePromoCode,
   scrollToFirstError,
@@ -27,7 +28,6 @@ interface EnrollCheckoutProps {
   onSelectClass: (id: string) => void;
   user: AppUser | null;
   profile: UserProfile | null;
-  onSignIn: () => void;
   onNavigate: (route: AppRoute, sectionId?: string) => void;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
 }
@@ -61,7 +61,6 @@ export const EnrollCheckout: React.FC<EnrollCheckoutProps> = ({
   onSelectClass,
   user,
   profile,
-  onSignIn,
   onNavigate,
   onToast,
 }) => {
@@ -269,20 +268,10 @@ export const EnrollCheckout: React.FC<EnrollCheckoutProps> = ({
     }
 
     setFieldErrors({});
-    if (!user) {
-      onSignIn();
-      return;
-    }
-
     setConfirmOpen(true);
   };
 
   const executeEnrollSubmit = async () => {
-    if (!user) {
-      setConfirmOpen(false);
-      onSignIn();
-      return;
-    }
 
     const evalOffer = evaluateNegotiationOffer(cls, proposedPrice);
     if (
@@ -327,23 +316,27 @@ export const EnrollCheckout: React.FC<EnrollCheckoutProps> = ({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+    const ownerUid = user?.uid || getOrCreateVisitorUid();
+
     try {
-      await setDoc(
-        doc(db, 'users', user.uid),
-        {
-          uid: user.uid,
-          name: cleanName,
-          email: cleanEmail,
-          whatsapp: cleanWa,
-          createdAt: profile?.createdAt || serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      if (user) {
+        await setDoc(
+          doc(db, 'users', user.uid),
+          {
+            uid: user.uid,
+            name: cleanName,
+            email: cleanEmail,
+            whatsapp: cleanWa,
+            createdAt: profile?.createdAt || serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
 
       await setDoc(doc(db, 'enrollments', id), {
         id,
-        ownerUid: user.uid,
+        ownerUid,
         name: cleanName,
         email: cleanEmail,
         whatsapp: cleanWa,
@@ -478,7 +471,7 @@ export const EnrollCheckout: React.FC<EnrollCheckoutProps> = ({
               </h1>
               <p className="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-md mx-auto">
                 Hello <strong>{name.trim()}</strong>, we received your enrollment{' '}
-                <strong className="font-mono-num">{submittedOrder.id}</strong> ({submittedOrder.className}). Your payment verification is currently pending with our finance desk &mdash; you will be notified via WhatsApp (<span className="font-mono-num">{whatsapp.trim()}</span>) once approved.
+                <strong className="font-mono-num">{submittedOrder.id}</strong> ({submittedOrder.className}). Your payment verification is currently pending with our finance desk &mdash; once Admin approves your payment, your <strong>Student ID and Access Code</strong> will be issued to you via WhatsApp (<span className="font-mono-num">{whatsapp.trim()}</span>) for the Student Portal.
               </p>
             </div>
 
@@ -1001,25 +994,30 @@ export const EnrollCheckout: React.FC<EnrollCheckoutProps> = ({
               />
             </div>
 
-            <p className="rounded-lg border border-black/10 dark:border-white/10 bg-[#E9ECF1] dark:bg-[#090B0E] p-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              By reviewing and submitting enrollment, you confirm you checked the settlement account/network details before transferring (transfers cannot be traced or reversed) and agree to the{' '}
-              <button
-                type="button"
-                onClick={() => onNavigate('terms')}
-                className="text-[#9A7412] dark:text-[#E8B93F] underline font-semibold"
-              >
-                Terms of Service
-              </button>{' '}
-              and{' '}
-              <button
-                type="button"
-                onClick={() => onNavigate('privacy')}
-                className="text-[#9A7412] dark:text-[#E8B93F] underline font-semibold"
-              >
-                Privacy Policy
-              </button>
-              .
-            </p>
+            <div className="rounded-lg border border-black/10 dark:border-white/10 bg-[#E9ECF1] dark:bg-[#090B0E] p-3.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed space-y-1.5">
+              <p>
+                <strong className="text-[#11141B] dark:text-white">Strict No-Refund / Reschedule-Only Policy:</strong> All mentorship tuition payments are final and non-refundable once submitted and confirmed. If your availability changes, classes and 1:1 sessions may be rescheduled with the desk.
+              </p>
+              <p>
+                By submitting your enrollment, you confirm you checked the settlement account/network details before transferring (transfers cannot be traced or reversed) and agree to our{' '}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('terms')}
+                  className="text-[#9A7412] dark:text-[#E8B93F] underline font-semibold"
+                >
+                  Terms of Service
+                </button>{' '}
+                and{' '}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('privacy')}
+                  className="text-[#9A7412] dark:text-[#E8B93F] underline font-semibold"
+                >
+                  Privacy Policy
+                </button>
+                . Once Admin verifies your payment, your Student ID &amp; Access Code will be issued.
+              </p>
+            </div>
 
             {negotiationDeclined && (
               <div
@@ -1039,12 +1037,8 @@ export const EnrollCheckout: React.FC<EnrollCheckoutProps> = ({
               disabled={submitting}
               className="vrs-btn-primary w-full h-12 px-5 text-sm disabled:opacity-50"
             >
-              {user ? <Send className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-              {user
-                ? submitting
-                  ? 'Submitting Enrollment...'
-                  : 'Review & Complete Enrollment'
-                : 'Sign In to Enroll'}
+              <Send className="w-4 h-4" />
+              {submitting ? 'Submitting Enrollment...' : 'Review & Complete Enrollment'}
             </button>
           </form>
 

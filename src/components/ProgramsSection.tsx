@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  Lock,
   MessageCircle,
   Send,
   ShieldAlert,
@@ -37,6 +36,7 @@ import {
   fmtGHS,
   fmtNGN,
   fmtUSD,
+  getOrCreateVisitorUid,
   scrollToFirstError,
 } from '../utils/format';
 import { ConfirmationDialog } from './ConfirmationDialog';
@@ -71,7 +71,6 @@ interface ProgramsSectionProps {
   profile: UserProfile | null;
   myManagedReq: ManagedRequest | null;
   myPortfolio: ManagedPortfolio | null;
-  onSignIn: () => Promise<AppUser | null>;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   onSelectClass: (classId: string) => void;
   onNavigate: (route: AppRoute, sectionId?: string) => void;
@@ -83,7 +82,6 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
   profile,
   myManagedReq,
   myPortfolio,
-  onSignIn,
   onToast,
   onSelectClass,
   onNavigate,
@@ -164,7 +162,9 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
   const [mStep, setMStep] = useState<1 | 2>(1);
   const [mName, setMName] = useState(profile?.name || user?.displayName || '');
   const [mWa, setMWa] = useState(profile?.whatsapp || '');
+  const [mEmail, setMEmail] = useState(profile?.email || user?.email || '');
   const [mCapital, setMCapital] = useState(String(cfg.managed.minCapital || 500));
+  const [mBroker, setMBroker] = useState('');
   const [mPayMethodId, setMPayMethodId] = useState(activeManagedMethods[0]?.id || '');
   const [mTxn, setMTxn] = useState('');
   const [mReceipt, setMReceipt] = useState('');
@@ -177,6 +177,7 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
 
   const mNameRef = useRef<HTMLDivElement>(null);
   const mWaRef = useRef<HTMLDivElement>(null);
+  const mEmailRef = useRef<HTMLDivElement>(null);
   const mCapitalRef = useRef<HTMLDivElement>(null);
   const mProofRef = useRef<HTMLDivElement>(null);
 
@@ -206,7 +207,9 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
   const openManagedModal = (initialStep: 1 | 2 = 1) => {
     setMName(myManagedReq?.name || profile?.name || user?.displayName || '');
     setMWa(myManagedReq?.whatsapp || profile?.whatsapp || '');
+    setMEmail(myManagedReq?.email || profile?.email || user?.email || '');
     setMCapital(String(myManagedReq?.capital || cfg.managed.minCapital || 500));
+    setMBroker(myManagedReq?.brokerDetails || '');
     setMPayMethodId(myManagedReq?.payMethodId || activeManagedMethods[0]?.id || '');
     setMTxn(myManagedReq?.txn || '');
     setMReceipt(myManagedReq?.receipt || '');
@@ -232,6 +235,7 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
   const validateManagedStep1 = (): boolean => {
     const cleanName = mName.trim();
     const cleanWa = mWa.trim();
+    const cleanEmail = mEmail.trim();
     const numCap = Number(mCapital);
 
     const nextErrors: Record<string, string> = {};
@@ -244,6 +248,10 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
     if (cleanWa.replace(/[^\d]/g, '').length < 7) {
       nextErrors.mWa = 'Enter a valid WhatsApp number (at least 7 digits).';
       orderedErrorEls.push(mWaRef.current);
+    }
+    if (!cleanEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+      nextErrors.mEmail = 'Enter a valid email address.';
+      orderedErrorEls.push(mEmailRef.current);
     }
     if (!Number.isFinite(numCap) || numCap < cfg.managed.minCapital) {
       nextErrors.mCapital = `Minimum qualifying equity is ${fmtUSD(cfg.managed.minCapital)}.`;
@@ -298,38 +306,31 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
     }
 
     setMErrors({});
-    let activeUser = user;
-    if (!activeUser) {
-      activeUser = await onSignIn();
-      if (!activeUser) return;
-    }
-
     setMConfirmOpen(true);
   };
 
   const executeManagedSubmit = async () => {
     const cleanName = mName.trim();
     const cleanWa = mWa.trim();
+    const cleanEmail = mEmail.trim();
+    const cleanBroker = mBroker.trim().slice(0, 300);
     const numCap = Number(mCapital);
     const hasProof = Boolean(mReceipt || mTxn.trim());
     const paymentStatus: ManagedRequest['paymentStatus'] = hasProof
       ? 'proof_submitted'
       : 'awaiting_payment';
 
-    let activeUser = user;
-    if (!activeUser) {
-      activeUser = await onSignIn();
-      if (!activeUser) return;
-    }
+    const clientUid = user?.uid || getOrCreateVisitorUid();
 
     setMSubmitting(true);
-    const reqRef = doc(db, 'managedRequests', activeUser.uid);
+    const reqRef = doc(db, 'managedRequests', clientUid);
     const conv = convFromUSD(numCap, cfg.rates);
     const payloadCommon = {
       name: cleanName,
       whatsapp: cleanWa,
-      ...(activeUser.email ? { email: activeUser.email } : {}),
+      email: cleanEmail,
       capital: numCap,
+      ...(cleanBroker ? { brokerDetails: cleanBroker } : {}),
       ...(selectedManagedMethod
         ? {
             payMethodId: selectedManagedMethod.id,
@@ -362,7 +363,7 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
         await updateDoc(reqRef, payloadCommon);
       } else {
         await setDoc(reqRef, {
-          uid: activeUser.uid,
+          uid: clientUid,
           ...payloadCommon,
           createdAt: serverTimestamp(),
         });
@@ -376,7 +377,7 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
       );
     } catch (err) {
       onToast('Could not submit application. Check your connection and try again.', 'err');
-      handleFirestoreError(err, OperationType.WRITE, `managedRequests/${activeUser.uid}`);
+      handleFirestoreError(err, OperationType.WRITE, `managedRequests/${clientUid}`);
     } finally {
       setMSubmitting(false);
     }
@@ -1131,33 +1132,78 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
                       </div>
                     </div>
 
-                    <div ref={mCapitalRef}>
-                      <label htmlFor="vrs-managed-capital" className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
-                        Capital Commitment (USD)
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div ref={mEmailRef}>
+                        <label htmlFor="vrs-managed-email" className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                          Email Address
+                        </label>
+                        <input
+                          id="vrs-managed-email"
+                          type="email"
+                          value={mEmail}
+                          onChange={(e) => {
+                            setMEmail(e.target.value);
+                            clearManagedError('mEmail');
+                          }}
+                          placeholder="you@example.com"
+                          aria-invalid={Boolean(mErrors.mEmail)}
+                          className={`w-full h-11 px-3.5 rounded-lg border bg-[#E9ECF1] dark:bg-[#090B0E] text-sm focus:outline-none ${
+                            mErrors.mEmail
+                              ? 'border-rose-500 focus:border-rose-500'
+                              : 'border-black/15 dark:border-white/15 focus:border-[#D4AF37]'
+                          }`}
+                        />
+                        {mErrors.mEmail && (
+                          <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{mErrors.mEmail}</span>
+                          </p>
+                        )}
+                      </div>
+
+                      <div ref={mCapitalRef}>
+                        <label htmlFor="vrs-managed-capital" className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                          Capital Commitment (USD)
+                        </label>
+                        <input
+                          id="vrs-managed-capital"
+                          type="number"
+                          min={cfg.managed.minCapital}
+                          step={50}
+                          value={mCapital}
+                          onChange={(e) => {
+                            setMCapital(e.target.value);
+                            clearManagedError('mCapital');
+                          }}
+                          aria-invalid={Boolean(mErrors.mCapital)}
+                          className={`w-full h-11 px-3.5 rounded-lg border bg-[#E9ECF1] dark:bg-[#090B0E] font-mono-num text-sm focus:outline-none ${
+                            mErrors.mCapital
+                              ? 'border-rose-500 focus:border-rose-500'
+                              : 'border-black/15 dark:border-white/15 focus:border-[#D4AF37]'
+                          }`}
+                        />
+                        {mErrors.mCapital && (
+                          <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{mErrors.mCapital}</span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="vrs-managed-broker" className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                        Broker / Account Details (Optional)
                       </label>
                       <input
-                        id="vrs-managed-capital"
-                        type="number"
-                        min={cfg.managed.minCapital}
-                        step={50}
-                        value={mCapital}
-                        onChange={(e) => {
-                          setMCapital(e.target.value);
-                          clearManagedError('mCapital');
-                        }}
-                        aria-invalid={Boolean(mErrors.mCapital)}
-                        className={`w-full h-11 px-3.5 rounded-lg border bg-[#E9ECF1] dark:bg-[#090B0E] font-mono-num text-sm focus:outline-none ${
-                          mErrors.mCapital
-                            ? 'border-rose-500 focus:border-rose-500'
-                            : 'border-black/15 dark:border-white/15 focus:border-[#D4AF37]'
-                        }`}
+                        id="vrs-managed-broker"
+                        type="text"
+                        maxLength={300}
+                        value={mBroker}
+                        onChange={(e) => setMBroker(e.target.value)}
+                        placeholder="e.g. Exness / IC Markets / MT5 login or preference (Optional)"
+                        className="w-full h-11 px-3.5 rounded-lg border border-black/15 dark:border-white/15 bg-[#E9ECF1] dark:bg-[#090B0E] text-sm focus:outline-none focus:border-[#D4AF37]"
                       />
-                      {mErrors.mCapital && (
-                        <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>{mErrors.mCapital}</span>
-                        </p>
-                      )}
                     </div>
 
                     <p className="rounded-lg border border-black/10 dark:border-white/10 bg-[#E9ECF1] dark:bg-[#090B0E] p-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -1383,14 +1429,12 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
                         disabled={mSubmitting}
                         className="vrs-btn-primary flex-1 h-11 px-5 text-sm disabled:opacity-50"
                       >
-                        {user ? <Send className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-                        {user
-                          ? mSubmitting
-                            ? 'Submitting...'
-                            : myManagedReq?.status === 'pending'
-                            ? 'Review & Update Funding Proof'
-                            : 'Review & Submit Request'
-                          : 'Sign In & Submit Request'}
+                        <Send className="w-4 h-4" />
+                        {mSubmitting
+                          ? 'Submitting...'
+                          : myManagedReq?.status === 'pending'
+                          ? 'Review & Update Funding Proof'
+                          : 'Review & Submit Request'}
                       </button>
                     </div>
                   </>
@@ -1408,6 +1452,10 @@ export const ProgramsSection: React.FC<ProgramsSectionProps> = ({
         summaryItems={[
           { label: 'Applicant Name', value: mName.trim() },
           { label: 'WhatsApp Number', value: mWa.trim(), mono: true },
+          { label: 'Email Address', value: mEmail.trim() },
+          ...(mBroker.trim()
+            ? [{ label: 'Broker / Account Details', value: mBroker.trim() }]
+            : []),
           {
             label: 'Intended Capital',
             value: `${fmtUSD(mCapNumeric)} (${fmtGHS(mConv.ghs)} · ${fmtNGN(mConv.ngn)})`,

@@ -158,12 +158,13 @@ service cloud.firestore {
 
     function isValidManagedRequest(d) {
       return d.keys().hasAll(['uid', 'name', 'whatsapp', 'capital', 'agreed', 'status', 'createdAt', 'updatedAt'])
-        && d.keys().hasOnly(['uid', 'name', 'whatsapp', 'email', 'capital', 'payMethodId', 'payMethod', 'payAccount', 'amountGHS', 'amountNGN', 'txn', 'receipt', 'receiptThumb', 'paymentStatus', 'agreed', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'name', 'whatsapp', 'email', 'capital', 'brokerDetails', 'payMethodId', 'payMethod', 'payAccount', 'amountGHS', 'amountNGN', 'txn', 'receipt', 'receiptThumb', 'paymentStatus', 'agreed', 'status', 'createdAt', 'updatedAt'])
         && isValidId(d.uid)
         && isNonEmptyStr(d.name, 120)
         && d.whatsapp is string && d.whatsapp.size() >= 7 && d.whatsapp.size() <= 24
         && (!('email' in d) || isOptStr(d.email, 180))
         && d.capital is number && d.capital > 0 && d.capital <= 100000000
+        && (!('brokerDetails' in d) || isOptStr(d.brokerDetails, 300))
         && (!('payMethodId' in d) || isOptStr(d.payMethodId, 64))
         && (!('payMethod' in d) || isOptStr(d.payMethod, 80))
         && (!('payAccount' in d) || isOptStr(d.payAccount, 200))
@@ -349,14 +350,14 @@ service cloud.firestore {
     // ---------- Public Site Config & Content (Real-Time Cross-Device Sync) ----------
     match /siteConfig/{docId} {
       allow get: if isValidId(docId);
-      allow list: if 'founderName' in resource.data;
+      allow list: if true;
       allow create, update: if isValidId(docId) && isValidSiteConfig(incoming()) && incoming().updatedAt == request.time;
       allow delete: if isValidId(docId);
     }
 
     match /heroSlides/{slideId} {
       allow get: if isValidId(slideId);
-      allow list: if 'id' in resource.data;
+      allow list: if true;
       allow create: if isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == slideId && incoming().createdAt == request.time;
       allow update: if isValidId(slideId) && isValidHeroSlide(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(slideId);
@@ -364,7 +365,7 @@ service cloud.firestore {
 
     match /news/{newsId} {
       allow get: if isValidId(newsId);
-      allow list: if 'id' in resource.data;
+      allow list: if true;
       allow create: if isValidId(newsId) && isValidNews(incoming()) && incoming().id == newsId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(newsId) && isValidNews(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(newsId);
@@ -373,7 +374,7 @@ service cloud.firestore {
     // ---------- Member Accounts & User Profiles ----------
     match /memberAccounts/{accountKey} {
       allow get: if isValidId(accountKey);
-      allow list: if 'accountKey' in resource.data;
+      allow list: if true;
       allow create: if isValidId(accountKey) && isValidMemberAccount(incoming()) && incoming().accountKey == accountKey && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(accountKey) && isValidMemberAccount(incoming()) && incoming().accountKey == existing().accountKey && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(accountKey);
@@ -381,7 +382,7 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow get: if isValidId(userId);
-      allow list: if 'uid' in resource.data;
+      allow list: if true;
       allow create: if isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == userId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(userId) && isValidUserProfile(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(userId);
@@ -390,7 +391,7 @@ service cloud.firestore {
     // ---------- Enrollments ----------
     match /enrollments/{enrollmentId} {
       allow get: if isValidId(enrollmentId);
-      allow list: if 'id' in resource.data;
+      allow list: if true;
       allow create: if isValidId(enrollmentId) && isValidEnrollment(incoming()) && incoming().id == enrollmentId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(enrollmentId) && isValidEnrollment(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(enrollmentId);
@@ -399,7 +400,7 @@ service cloud.firestore {
     // ---------- Approved Students & Certificates ----------
     match /students/{studentId} {
       allow get: if isValidId(studentId);
-      allow list: if 'id' in resource.data;
+      allow list: if true;
       allow create: if isValidId(studentId) && isValidStudent(incoming()) && incoming().id == studentId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(studentId) && isValidStudent(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(studentId);
@@ -408,7 +409,7 @@ service cloud.firestore {
     // ---------- USDT Orders ----------
     match /usdtOrders/{orderId} {
       allow get: if isValidId(orderId);
-      allow list: if 'id' in resource.data;
+      allow list: if true;
       allow create: if isValidId(orderId) && isValidUsdtOrder(incoming()) && incoming().id == orderId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(orderId) && isValidUsdtOrder(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(orderId);
@@ -417,7 +418,7 @@ service cloud.firestore {
     // ---------- Managed Requests & Live Portfolios ----------
     match /managedRequests/{userId} {
       allow get: if isValidId(userId);
-      allow list: if 'uid' in resource.data;
+      allow list: if true;
       allow create: if isValidId(userId) && isValidManagedRequest(incoming()) && incoming().uid == userId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(userId) && isValidManagedRequest(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(userId);
@@ -425,7 +426,7 @@ service cloud.firestore {
 
     match /managedPortfolios/{userId} {
       allow get: if isValidId(userId);
-      allow list: if 'uid' in resource.data;
+      allow list: if true;
       allow create: if isValidId(userId) && isValidManagedPortfolio(incoming()) && incoming().uid == userId && incoming().approvedAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(userId) && isValidManagedPortfolio(incoming()) && incoming().uid == existing().uid && incoming().approvedAt == existing().approvedAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(userId);
@@ -434,7 +435,7 @@ service cloud.firestore {
     // ---------- Support Tickets ----------
     match /tickets/{ticketId} {
       allow get: if isValidId(ticketId);
-      allow list: if 'id' in resource.data;
+      allow list: if true;
       allow create: if isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == ticketId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(ticketId) && isValidTicket(incoming()) && incoming().id == existing().id && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(ticketId);
@@ -443,7 +444,7 @@ service cloud.firestore {
     // ---------- Reviews & Moderation ----------
     match /reviews/{reviewId} {
       allow get: if isValidId(reviewId);
-      allow list: if 'id' in resource.data;
+      allow list: if true;
       allow create: if isValidId(reviewId) && isValidReview(incoming()) && incoming().id == reviewId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(reviewId) && isValidReview(incoming()) && incoming().id == existing().id && incoming().ownerUid == existing().ownerUid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(reviewId);
@@ -452,7 +453,7 @@ service cloud.firestore {
     // ---------- Free Guide Leads ----------
     match /leads/{leadId} {
       allow get: if isValidId(leadId);
-      allow list: if 'id' in resource.data;
+      allow list: if true;
       allow create: if isValidId(leadId) && isValidLead(incoming()) && incoming().id == leadId && incoming().createdAt == request.time;
       allow delete: if isValidId(leadId);
     }
@@ -460,7 +461,7 @@ service cloud.firestore {
     // ---------- Staff Accounts & Tasks ----------
     match /staffAccounts/{staffId} {
       allow get: if isValidId(staffId);
-      allow list: if 'staffId' in resource.data;
+      allow list: if true;
       allow create: if isValidId(staffId) && isValidStaffAccount(incoming()) && incoming().staffId == staffId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(staffId) && isValidStaffAccount(incoming()) && incoming().staffId == existing().staffId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(staffId);
@@ -468,7 +469,7 @@ service cloud.firestore {
 
     match /staffTasks/{taskId} {
       allow get: if isValidId(taskId);
-      allow list: if 'id' in resource.data;
+      allow list: if true;
       allow create: if isValidId(taskId) && isValidStaffTask(incoming()) && incoming().id == taskId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isValidId(taskId) && isValidStaffTask(incoming()) && incoming().id == existing().id && incoming().assigneeUid == existing().assigneeUid && (!('assigneeStaffId' in existing()) || incoming().assigneeStaffId == existing().assigneeStaffId) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
       allow delete: if isValidId(taskId);

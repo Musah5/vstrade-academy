@@ -22,7 +22,7 @@ interface HeaderProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   user: AppUser | null;
-  onSignIn: (mode?: 'signin' | 'create') => void;
+  onSignIn: () => void;
   usdtEnabled: boolean;
 }
 
@@ -185,10 +185,10 @@ export const Header: React.FC<HeaderProps> = ({
             {!user && (
               <button
                 type="button"
-                onClick={() => onSignIn('signin')}
+                onClick={() => onSignIn()}
                 className="hidden sm:inline-flex vrs-btn-secondary h-9 px-3.5 text-xs"
               >
-                Sign In
+                Student Login
               </button>
             )}
 

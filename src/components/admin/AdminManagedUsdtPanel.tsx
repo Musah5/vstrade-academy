@@ -400,6 +400,11 @@ export const AdminManagedUsdtPanel: React.FC<AdminManagedUsdtPanelProps> = ({
                           {r.txn ? ` · ${r.txn}` : ''}
                         </div>
                       )}
+                      {r.brokerDetails && (
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300 break-words">
+                          Broker / Account: <strong>{r.brokerDetails}</strong>
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-2.5 pt-2 border-t border-black/10 dark:border-white/10">

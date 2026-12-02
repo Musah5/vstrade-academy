@@ -3,7 +3,7 @@ import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { AlertCircle, BookOpen, CheckCircle2, ChevronDown, Clock, Mail, MapPin, MessageCircle, Phone, Send } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { AppUser, SiteConfig, SupportTicket, UserProfile } from '../types';
-import { buildWhatsAppLink, fmtDate, makeId, scrollToFirstError } from '../utils/format';
+import { buildWhatsAppLink, fmtDate, getOrCreateVisitorUid, makeId, scrollToFirstError } from '../utils/format';
 import { Reveal } from './Reveal';
 
 interface SupportAndFaqSectionProps {
@@ -11,7 +11,6 @@ interface SupportAndFaqSectionProps {
   user: AppUser | null;
   profile: UserProfile | null;
   myTickets: SupportTicket[];
-  onSignIn: () => void;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   standaloneSupportView?: boolean;
 }
@@ -21,7 +20,6 @@ export const SupportAndFaqSection: React.FC<SupportAndFaqSectionProps> = ({
   user,
   profile,
   myTickets,
-  onSignIn,
   onToast,
   standaloneSupportView = false,
 }) => {
@@ -30,6 +28,7 @@ export const SupportAndFaqSection: React.FC<SupportAndFaqSectionProps> = ({
   const [leadSent, setLeadSent] = useState(false);
   const [leadBusy, setLeadBusy] = useState(false);
 
+  const [ticketName, setTicketName] = useState(profile?.name || user?.displayName || '');
   const [subject, setSubject] = useState('');
   const [contact, setContact] = useState(profile?.whatsapp || profile?.email || user?.email || '');
   const [message, setMessage] = useState('');
@@ -40,6 +39,7 @@ export const SupportAndFaqSection: React.FC<SupportAndFaqSectionProps> = ({
 
   const leadNameRef = useRef<HTMLDivElement>(null);
   const leadEmailRef = useRef<HTMLDivElement>(null);
+  const ticketNameRef = useRef<HTMLDivElement>(null);
   const ticketSubjectRef = useRef<HTMLDivElement>(null);
   const ticketContactRef = useRef<HTMLDivElement>(null);
   const ticketMessageRef = useRef<HTMLDivElement>(null);
@@ -86,10 +86,14 @@ export const SupportAndFaqSection: React.FC<SupportAndFaqSectionProps> = ({
 
   const handleTicketSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = (profile?.name || user?.displayName || 'VRSTRADE Member').trim();
+    const cleanName = (ticketName || profile?.name || user?.displayName || '').trim();
     const cleanContact = (contact || profile?.whatsapp || profile?.email || user?.email || '').trim();
     const nextErrors: Record<string, string> = {};
     const ordered: Array<HTMLElement | null> = [];
+    if (!cleanName) {
+      nextErrors.name = 'Enter your full name.';
+      ordered.push(ticketNameRef.current);
+    }
     if (!subject.trim()) {
       nextErrors.subject = 'Enter a brief ticket subject.';
       ordered.push(ticketSubjectRef.current);
@@ -109,19 +113,16 @@ export const SupportAndFaqSection: React.FC<SupportAndFaqSectionProps> = ({
       return;
     }
     setTicketErrors({});
-    if (!user) {
-      onSignIn();
-      return;
-    }
+    const ownerUid = user?.uid || getOrCreateVisitorUid();
     setTicketBusy(true);
     const id = makeId('TKT');
     try {
       await setDoc(doc(db, 'tickets', id), {
         id,
-        ownerUid: user.uid,
+        ownerUid,
         name: cleanName,
         contact: cleanContact,
-        ...(user.email ? { email: user.email } : {}),
+        ...(user?.email ? { email: user.email } : {}),
         ...(profile?.whatsapp ? { whatsapp: profile.whatsapp } : {}),
         subject: subject.trim(),
         message: message.trim(),
@@ -370,6 +371,31 @@ export const SupportAndFaqSection: React.FC<SupportAndFaqSectionProps> = ({
                   <h3 className="font-display text-lg font-bold text-[#11141B] dark:text-white">
                     Open a Support Ticket
                   </h3>
+                  <div ref={ticketNameRef}>
+                    <input
+                      type="text"
+                      aria-label="Your full name"
+                      placeholder="Your Full Name"
+                      value={ticketName || profile?.name || user?.displayName || ''}
+                      onChange={(e) => {
+                        setTicketName(e.target.value);
+                        setTicketErrors((prev) => ({ ...prev, name: '' }));
+                      }}
+                      maxLength={120}
+                      aria-invalid={Boolean(ticketErrors.name)}
+                      className={`w-full h-11 px-3.5 rounded-lg border bg-[#E9ECF1] dark:bg-[#090B0E] text-sm focus:outline-none ${
+                        ticketErrors.name
+                          ? 'border-rose-500'
+                          : 'border-black/15 dark:border-white/15 focus:border-[#D4AF37]'
+                      }`}
+                    />
+                    {ticketErrors.name && (
+                      <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{ticketErrors.name}</span>
+                      </p>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div ref={ticketSubjectRef}>
                       <input
@@ -453,11 +479,11 @@ export const SupportAndFaqSection: React.FC<SupportAndFaqSectionProps> = ({
                     className="vrs-btn-primary h-11 px-6 text-sm disabled:opacity-50"
                   >
                     <Send className="w-4 h-4" />
-                    {user ? (ticketBusy ? 'Sending...' : 'Submit Ticket') : 'Sign In to Send'}
+                    {ticketBusy ? 'Sending...' : 'Submit Ticket'}
                   </button>
                 </form>
 
-                {user && myTickets.length > 0 && (
+                {myTickets.length > 0 && (
                   <div className="rounded-xl border border-black/10 dark:border-white/10 bg-[#F3F5F8] dark:bg-[#11151B] p-6 space-y-3">
                     <h4 className="font-display text-base font-bold">My Support Tickets</h4>
                     <div className="space-y-3">

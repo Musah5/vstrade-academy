@@ -47,7 +47,7 @@ import type {
   UsdtOrder,
   UserProfile,
 } from './types';
-import { safeUrl, tsToMs } from './utils/format';
+import { getOrCreateVisitorUid, safeUrl, tsToMs } from './utils/format';
 import { computeEffectiveConfig, fetchLiveUsdtRates, type LiveFxSnapshot } from './utils/fx';
 
 const STAFF_PORTAL_SLUG = 'vrs-terminal';
@@ -174,6 +174,7 @@ export default function App() {
   }, []);
 
   // Auth & RBAC state
+  const [visitorUid] = useState<string>(() => getOrCreateVisitorUid());
   const [user, setUser] = useState<AppUser | null>(() => loadMemberSession());
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [adminMasterUnlocked, setAdminMasterUnlocked] = useState(false);
@@ -417,14 +418,11 @@ export default function App() {
     }
   };
 
-  const [authModalState, setAuthModalState] = useState<{
-    open: boolean;
-    mode: 'signin' | 'create';
-  }>({ open: false, mode: 'signin' });
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const authResolverRef = useRef<((u: AppUser | null) => void) | null>(null);
 
-  const handleSignIn = useCallback((mode: 'signin' | 'create' = 'signin'): Promise<AppUser | null> => {
-    setAuthModalState({ open: true, mode });
+  const handleSignIn = useCallback((): Promise<AppUser | null> => {
+    setAuthModalOpen(true);
     return new Promise((resolve) => {
       if (authResolverRef.current) {
         authResolverRef.current(null);
@@ -434,7 +432,7 @@ export default function App() {
   }, []);
 
   const handleCloseAuthModal = useCallback((authedUser: AppUser | null) => {
-    setAuthModalState((prev) => ({ ...prev, open: false }));
+    setAuthModalOpen(false);
     if (authedUser) {
       saveMemberSession(authedUser);
       setUser(authedUser);
@@ -458,7 +456,7 @@ export default function App() {
       return;
     }
     openPortalAfterSignInRef.current = true;
-    void handleSignIn('signin');
+    void handleSignIn();
   }, [user, handleSignIn]);
 
   useEffect(() => {
@@ -569,7 +567,58 @@ export default function App() {
     };
   }, []);
 
-  // Authenticated Member & Student ID Listeners
+  // Client Submission Listeners (Works for Direct Visitors & Signed-in Students)
+  useEffect(() => {
+    const activeClientUid = user?.uid || visitorUid;
+    if (!activeClientUid) {
+      setMyUsdtOrders([]);
+      setMyTickets([]);
+      setMyManagedReq(null);
+      setMyPortfolio(null);
+      return;
+    }
+
+    const unsubUsdt = onSnapshot(
+      query(collection(db, 'usdtOrders'), where('ownerUid', '==', activeClientUid)),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as UsdtOrder);
+        list.sort((a, b) => tsToMs(b.createdAt) - tsToMs(a.createdAt));
+        setMyUsdtOrders(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'usdtOrders')
+    );
+
+    const unsubTickets = onSnapshot(
+      query(collection(db, 'tickets'), where('ownerUid', '==', activeClientUid)),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as SupportTicket);
+        list.sort((a, b) => tsToMs(b.createdAt) - tsToMs(a.createdAt));
+        setMyTickets(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'tickets')
+    );
+
+    const unsubManagedReq = onSnapshot(
+      doc(db, 'managedRequests', activeClientUid),
+      (snap) => setMyManagedReq(snap.exists() ? (snap.data() as ManagedRequest) : null),
+      (err) => handleFirestoreError(err, OperationType.GET, `managedRequests/${activeClientUid}`)
+    );
+
+    const unsubPortfolio = onSnapshot(
+      doc(db, 'managedPortfolios', activeClientUid),
+      (snap) => setMyPortfolio(snap.exists() ? (snap.data() as ManagedPortfolio) : null),
+      (err) => handleFirestoreError(err, OperationType.GET, `managedPortfolios/${activeClientUid}`)
+    );
+
+    return () => {
+      unsubUsdt();
+      unsubTickets();
+      unsubManagedReq();
+      unsubPortfolio();
+    };
+  }, [user?.uid, visitorUid]);
+
+  // Authenticated Student ID Listeners
   useEffect(() => {
     if (!user) {
       setProfile(null);
@@ -579,10 +628,6 @@ export default function App() {
       setMyStudents([]);
       setClaimedStudents([]);
       setDirectStudentRecord(null);
-      setMyUsdtOrders([]);
-      setMyTickets([]);
-      setMyManagedReq(null);
-      setMyPortfolio(null);
       return;
     }
 
@@ -665,38 +710,6 @@ export default function App() {
         )
       : () => {};
 
-    const unsubUsdt = onSnapshot(
-      query(collection(db, 'usdtOrders'), where('ownerUid', '==', user.uid)),
-      (snap) => {
-        const list = snap.docs.map((d) => d.data() as UsdtOrder);
-        list.sort((a, b) => tsToMs(b.createdAt) - tsToMs(a.createdAt));
-        setMyUsdtOrders(list);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'usdtOrders')
-    );
-
-    const unsubTickets = onSnapshot(
-      query(collection(db, 'tickets'), where('ownerUid', '==', user.uid)),
-      (snap) => {
-        const list = snap.docs.map((d) => d.data() as SupportTicket);
-        list.sort((a, b) => tsToMs(b.createdAt) - tsToMs(a.createdAt));
-        setMyTickets(list);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'tickets')
-    );
-
-    const unsubManagedReq = onSnapshot(
-      doc(db, 'managedRequests', user.uid),
-      (snap) => setMyManagedReq(snap.exists() ? (snap.data() as ManagedRequest) : null),
-      (err) => handleFirestoreError(err, OperationType.GET, `managedRequests/${user.uid}`)
-    );
-
-    const unsubPortfolio = onSnapshot(
-      doc(db, 'managedPortfolios', user.uid),
-      (snap) => setMyPortfolio(snap.exists() ? (snap.data() as ManagedPortfolio) : null),
-      (err) => handleFirestoreError(err, OperationType.GET, `managedPortfolios/${user.uid}`)
-    );
-
     return () => {
       unsubProfile();
       unsubMyEnr();
@@ -705,10 +718,6 @@ export default function App() {
       unsubMyStu();
       unsubClaimStu();
       unsubDirectStu();
-      unsubUsdt();
-      unsubTickets();
-      unsubManagedReq();
-      unsubPortfolio();
     };
   }, [user]);
 
@@ -1041,7 +1050,6 @@ export default function App() {
         profile={profile}
         myManagedReq={myManagedReq}
         myPortfolio={myPortfolio}
-        onSignIn={handleSignIn}
         onToast={showToast}
         onSelectClass={setSelectedClassId}
         onNavigate={handleNavigate}
@@ -1051,7 +1059,6 @@ export default function App() {
         user={user}
         profile={profile}
         orders={myUsdtOrders}
-        onSignIn={() => void handleSignIn()}
         onNavigate={handleNavigate}
         onToast={showToast}
       />
@@ -1069,7 +1076,6 @@ export default function App() {
         user={user}
         profile={profile}
         myTickets={myTickets}
-        onSignIn={() => void handleSignIn()}
         onToast={showToast}
       />
     </>
@@ -1086,7 +1092,7 @@ export default function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
         user={user}
-        onSignIn={(mode) => void handleSignIn(mode)}
+        onSignIn={() => void handleSignIn()}
         usdtEnabled={effectiveCfg.show.usdt && effectiveCfg.usdt.enabled}
       />
 
@@ -1101,7 +1107,6 @@ export default function App() {
                 onSelectClass={setSelectedClassId}
                 user={user}
                 profile={profile}
-                onSignIn={() => void handleSignIn()}
                 onNavigate={handleNavigate}
                 onToast={showToast}
               />
@@ -1115,7 +1120,6 @@ export default function App() {
                 user={user}
                 profile={profile}
                 myTickets={myTickets}
-                onSignIn={() => void handleSignIn()}
                 onToast={showToast}
                 standaloneSupportView
               />
@@ -1350,7 +1354,6 @@ export default function App() {
         cfg={cfg}
         user={user}
         profile={profile}
-        onSignIn={() => void handleSignIn()}
         onToast={showToast}
       />
 
@@ -1390,9 +1393,9 @@ export default function App() {
       )}
 
       <AuthSplitModal
-        open={authModalState.open}
-        initialMode={authModalState.mode}
+        open={authModalOpen}
         onClose={handleCloseAuthModal}
+        onEnroll={() => handleNavigate('enroll')}
         onToast={showToast}
       />
 

@@ -3,13 +3,12 @@ import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { Phone, Send, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type { AppUser, SiteConfig, UserProfile } from '../types';
-import { buildWhatsAppLink, makeId } from '../utils/format';
+import { buildWhatsAppLink, getOrCreateVisitorUid, makeId } from '../utils/format';
 
 interface HelpDeskDrawerProps {
   cfg: SiteConfig;
   user: AppUser | null;
   profile: UserProfile | null;
-  onSignIn: () => void;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
@@ -90,31 +89,37 @@ export const HelpDeskDrawer: React.FC<HelpDeskDrawerProps> = ({
   cfg,
   user,
   profile,
-  onSignIn,
   onToast,
 }) => {
   const [open, setOpen] = useState(false);
   const [selectedQuestion, setSelectedQuestion] = useState<string | null>(null);
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
+  const [quickContact, setQuickContact] = useState('');
   const [msg, setMsg] = useState('');
   const [sending, setSending] = useState(false);
 
   const sendQuickTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) {
-      onSignIn();
+    if (!msg.trim()) {
+      onToast('Enter your question before sending.', 'err');
       return;
     }
-    if (!msg.trim()) return;
+    const resolvedContact = (
+      quickContact.trim() ||
+      profile?.whatsapp ||
+      user?.email ||
+      'Online Visitor'
+    ).slice(0, 180);
+    const ownerUid = user?.uid || getOrCreateVisitorUid();
     setSending(true);
     const id = makeId('TKT');
     try {
       await setDoc(doc(db, 'tickets', id), {
         id,
-        ownerUid: user.uid,
-        name: profile?.name || user.displayName || 'Visitor',
-        contact: profile?.whatsapp || user.email || 'Online User',
-        ...(user.email ? { email: user.email } : {}),
+        ownerUid,
+        name: profile?.name || user?.displayName || 'Visitor',
+        contact: resolvedContact,
+        ...(user?.email ? { email: user.email } : {}),
         subject: 'Quick Help Desk Inquiry',
         message: msg.trim(),
         status: 'open',
@@ -123,7 +128,8 @@ export const HelpDeskDrawer: React.FC<HelpDeskDrawerProps> = ({
         updatedAt: serverTimestamp(),
       });
       setMsg('');
-      onToast('Inquiry sent! Check My Support Tickets in the Support tab.');
+      setQuickContact('');
+      onToast(`Inquiry ${id} sent! Check Support Desk for updates.`);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'tickets');
     } finally {
@@ -187,6 +193,16 @@ export const HelpDeskDrawer: React.FC<HelpDeskDrawerProps> = ({
               <label className="block text-[10px] font-mono-num uppercase tracking-wider text-slate-400">
                 Submit Custom Inquiry
               </label>
+              {!user && (
+                <input
+                  type="text"
+                  value={quickContact}
+                  onChange={(e) => setQuickContact(e.target.value)}
+                  maxLength={180}
+                  placeholder="Your WhatsApp or Email (for reply)"
+                  className="w-full h-9 px-2.5 rounded-lg border border-white/15 bg-[#090B0E] text-base sm:text-xs text-white focus:outline-none focus:border-[#22E6B8]"
+                />
+              )}
               <textarea
                 rows={2}
                 value={msg}
@@ -201,7 +217,7 @@ export const HelpDeskDrawer: React.FC<HelpDeskDrawerProps> = ({
                   className="vrs-btn-primary flex-1 h-9 px-3 text-xs"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  {user ? (sending ? 'Sending...' : 'Send') : 'Sign In'}
+                  {sending ? 'Sending...' : 'Send'}
                 </button>
                 <a
                   href={buildWhatsAppLink(cfg.whatsapp, 'Hello VRSTRADE Help Desk')}
